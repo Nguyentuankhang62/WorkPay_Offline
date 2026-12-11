@@ -2,6 +2,9 @@ package com.workpay.offline.ui.jobs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.workpay.offline.data.backup.BackupPayload
+import com.workpay.offline.data.backup.BackupSerializer
+import com.workpay.offline.data.backup.CsvExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.model.Job
@@ -11,17 +14,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 data class JobsUiState(
     val activePaidJobs: List<Job> = emptyList(),
     val activeUnpaidBlocks: List<Job> = emptyList(),
     val inactiveJobs: List<Job> = emptyList(),
     val biometricEnabled: Boolean = false,
+    val pendingRestorePayload: BackupPayload? = null,
     val statusMessage: String? = null
 )
 
 /**
- * ViewModel cho Tab 4: Quản lý không giới hạn Công việc tính lương, Lịch học/cá nhân không lương và cài đặt.
+ * ViewModel cho Tab 4: Quản lý không giới hạn Công việc tính lương, Lịch học/cá nhân không lương,
+ * cài đặt khóa sinh trắc học và sao lưu/khôi phục JSON & CSV qua Storage Access Framework.
  */
 class JobsViewModel(
     private val repository: WorkPayRepository,
@@ -29,17 +35,20 @@ class JobsViewModel(
 ) : ViewModel() {
 
     private val statusMessageFlow = MutableStateFlow<String?>(null)
+    private val pendingRestoreFlow = MutableStateFlow<BackupPayload?>(null)
 
     val uiState: StateFlow<JobsUiState> = combine(
         repository.observeAllJobs(),
         prefs.biometricPayrollEnabledFlow,
+        pendingRestoreFlow,
         statusMessageFlow
-    ) { allJobs, biometricEnabled, message ->
+    ) { allJobs, biometricEnabled, pendingRestore, message ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
             activeUnpaidBlocks = allJobs.filter { it.isActive && !it.isPaid },
             inactiveJobs = allJobs.filter { !it.isActive },
             biometricEnabled = biometricEnabled,
+            pendingRestorePayload = pendingRestore,
             statusMessage = message
         )
     }.stateIn(
@@ -91,7 +100,7 @@ class JobsViewModel(
             statusMessageFlow.value = if (deleted) {
                 "Đã xóa \"${job.name}\""
             } else {
-                "\"${job.name}\" đã có dữ liệu ca/lương nên không thể xóa hẳn — hãy dùng nút Ngừng hoạt động để bảo toàn lịch sử."
+                "\"${job.name}\" đã có dữ liệu ca/lương nên không thể xóa hẳn — hãy dùng nút Ẩn để bảo toàn lịch sử."
             }
         }
     }
@@ -99,7 +108,79 @@ class JobsViewModel(
     fun setBiometricPayrollEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.setBiometricPayrollEnabled(enabled)
+            statusMessageFlow.value = if (enabled) {
+                "Đã bật khóa sinh trắc học cho Bảng lương."
+            } else {
+                "Đã tắt khóa sinh trắc học Bảng lương."
+            }
         }
+    }
+
+    suspend fun buildBackupJson(): String {
+        val (jobs, shifts, adjustments) = repository.exportAllSnapshot()
+        return BackupSerializer.serialize(
+            BackupPayload(
+                schemaVersion = BackupSerializer.CURRENT_SCHEMA_VERSION,
+                exportedAtEpochMillis = System.currentTimeMillis(),
+                jobs = jobs,
+                shifts = shifts,
+                monthlyAdjustments = adjustments
+            )
+        )
+    }
+
+    fun parseAndStageRestoreJson(rawJson: String) {
+        runCatching { BackupSerializer.deserialize(rawJson) }
+            .onSuccess { payload ->
+                pendingRestoreFlow.value = payload
+            }
+            .onFailure { err ->
+                statusMessageFlow.value = "File sao lưu không hợp lệ: ${err.message}"
+            }
+    }
+
+    fun cancelPendingRestore() {
+        pendingRestoreFlow.value = null
+    }
+
+    fun confirmRestore() {
+        val payload = pendingRestoreFlow.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                prefs.clearActiveShift()
+                repository.restoreAllSnapshot(
+                    jobs = payload.jobs,
+                    shifts = payload.shifts,
+                    adjustments = payload.monthlyAdjustments
+                )
+            }.onSuccess {
+                pendingRestoreFlow.value = null
+                statusMessageFlow.value = "Khôi phục thành công ${payload.jobs.size} mục và ${payload.shifts.size} ca!"
+            }.onFailure { err ->
+                pendingRestoreFlow.value = null
+                statusMessageFlow.value = "Lỗi khi khôi phục dữ liệu: ${err.message}"
+            }
+        }
+    }
+
+    suspend fun buildMonthlyCsv(yearMonth: YearMonth): String {
+        val ymStr = yearMonth.toString()
+        val jobs = repository.getAllJobsOnce()
+        val shifts = repository.getShiftsInRangeOnce(
+            startDate = yearMonth.atDay(1).toString(),
+            endDate = yearMonth.atEndOfMonth().toString()
+        )
+        val adjustments = repository.getAdjustmentsForMonthOnce(ymStr)
+        return CsvExporter.generateMonthlyCsv(
+            yearMonth = ymStr,
+            jobs = jobs,
+            shifts = shifts,
+            adjustments = adjustments
+        )
+    }
+
+    fun postStatusMessage(message: String) {
+        statusMessageFlow.value = message
     }
 
     fun clearStatusMessage() {

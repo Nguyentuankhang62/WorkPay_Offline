@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -14,19 +13,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.workpay.offline.di.AppContainer
+import com.workpay.offline.ui.jobs.BackupAndSecuritySection
 import com.workpay.offline.ui.jobs.JobsScreen
 import com.workpay.offline.ui.jobs.JobsViewModel
+import com.workpay.offline.ui.payroll.PayrollScreen
+import com.workpay.offline.ui.payroll.PayrollViewModel
 import com.workpay.offline.ui.schedule.ScheduleScreen
 import com.workpay.offline.ui.schedule.ScheduleViewModel
 import com.workpay.offline.ui.tracker.TimeTrackerScreen
 import com.workpay.offline.ui.tracker.TimeTrackerViewModel
 
 /**
- * Khung điều hướng 4 Tab chính của ứng dụng WorkPay Offline.
+ * Khung điều hướng 4 Tab hoàn chỉnh của ứng dụng WorkPay Offline.
  */
 @Composable
 fun WorkPayApp(container: AppContainer) {
@@ -34,6 +35,7 @@ fun WorkPayApp(container: AppContainer) {
 
     val trackerViewModel: TimeTrackerViewModel = viewModel(factory = container.viewModelFactory)
     val scheduleViewModel: ScheduleViewModel = viewModel(factory = container.viewModelFactory)
+    val payrollViewModel: PayrollViewModel = viewModel(factory = container.viewModelFactory)
     val jobsViewModel: JobsViewModel = viewModel(factory = container.viewModelFactory)
 
     Scaffold(
@@ -73,19 +75,16 @@ fun WorkPayApp(container: AppContainer) {
                         onNavigateToJobs = { currentTab = WorkPayDestination.JOBS }
                     )
                 }
-                WorkPayDestination.JOBS -> {
-                    JobsScreen(viewModel = jobsViewModel)
-                }
                 WorkPayDestination.PAYROLL -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Đang hoàn thiện tab ${currentTab.title}",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
+                    PayrollScreen(viewModel = payrollViewModel)
+                }
+                WorkPayDestination.JOBS -> {
+                    JobsScreen(
+                        viewModel = jobsViewModel,
+                        extraBottomSection = {
+                            BackupAndSecuritySection(viewModel = jobsViewModel)
+                        }
+                    )
                 }
             }
         }
