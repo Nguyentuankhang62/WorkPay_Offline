@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.workpay.offline.domain.logic.PayrollCalculator
+import com.workpay.offline.domain.logic.SafeguardRules
+import com.workpay.offline.domain.logic.TimeTrackerMath
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftConflict
 import com.workpay.offline.domain.model.ShiftStatus
@@ -143,12 +145,11 @@ fun ShiftEditorSheet(
     var dateStr by remember(initialDate) { mutableStateOf(initialDate) }
     var startMinute by remember(initialStartMinute) { mutableIntStateOf(initialStartMinute.coerceIn(0, 1439)) }
 
-    val initialSpillsOvernight = initialEndMinute > 1440
-    var endsNextDay by remember(initialEndMinute) { mutableStateOf(initialSpillsOvernight) }
-    var endClockMinute by remember(initialEndMinute) {
-        val raw = if (initialSpillsOvernight) initialEndMinute - 1440 else initialEndMinute
-        mutableIntStateOf(raw.coerceIn(0, 1439))
+    val initialSplit = remember(initialEndMinute) {
+        SafeguardRules.splitEndMinuteForEditor(initialEndMinute)
     }
+    var endsNextDay by remember(initialEndMinute) { mutableStateOf(initialSplit.endsNextDay) }
+    var endClockMinute by remember(initialEndMinute) { mutableIntStateOf(initialSplit.endClockMinute) }
 
     val effectiveEndMinute = if (endsNextDay) 1440 + endClockMinute else endClockMinute
 
@@ -180,30 +181,37 @@ fun ShiftEditorSheet(
 
     var singleConflicts by remember { mutableStateOf<List<ShiftConflict>>(emptyList()) }
     var weeklyPreview by remember { mutableStateOf<WeeklyConflictPreview?>(null) }
+    var isCheckingConflicts by remember { mutableStateOf(true) }
 
     val timeOrderValid = effectiveEndMinute > startMinute && effectiveEndMinute <= 2879
     val parsedDate = remember(dateStr) { runCatching { LocalDate.parse(dateStr) }.getOrNull() }
 
     // Tự động kiểm tra trùng lịch mỗi khi người dùng đổi ngày hoặc khung giờ
-    LaunchedEffect(dateStr, startMinute, effectiveEndMinute, repeatWeekly, selectedDays, repeatWeeks) {
+    LaunchedEffect(dateStr, startMinute, effectiveEndMinute, repeatWeekly, selectedDays, repeatWeeks, initialShiftId) {
         if (parsedDate == null || !timeOrderValid) {
             singleConflicts = emptyList()
             weeklyPreview = null
+            isCheckingConflicts = false
             return@LaunchedEffect
         }
-        if (repeatWeekly && mode == ShiftEditorMode.SCHEDULE_CREATE && onPreviewWeeklyConflicts != null) {
-            singleConflicts = emptyList()
-            weeklyPreview = onPreviewWeeklyConflicts(
-                dateStr,
-                selectedDays,
-                repeatWeeks,
-                startMinute,
-                effectiveEndMinute
-            )
-        } else {
-            weeklyPreview = null
-            val excludeId = initialShiftId.takeIf { it > 0L }
-            singleConflicts = onCheckSingleConflicts(dateStr, startMinute, effectiveEndMinute, excludeId)
+        isCheckingConflicts = true
+        try {
+            if (repeatWeekly && mode == ShiftEditorMode.SCHEDULE_CREATE && onPreviewWeeklyConflicts != null) {
+                singleConflicts = emptyList()
+                weeklyPreview = onPreviewWeeklyConflicts(
+                    dateStr,
+                    selectedDays,
+                    repeatWeeks,
+                    startMinute,
+                    effectiveEndMinute
+                )
+            } else {
+                weeklyPreview = null
+                val excludeId = initialShiftId.takeIf { it > 0L }
+                singleConflicts = onCheckSingleConflicts(dateStr, startMinute, effectiveEndMinute, excludeId)
+            }
+        } finally {
+            isCheckingConflicts = false
         }
     }
 
@@ -560,10 +568,16 @@ fun ShiftEditorSheet(
             }
 
             // Cụm nút hành động dưới cùng
-            val canSavePrimary = selectedJob != null &&
+            val blockingSingleConflicts = if (mode == ShiftEditorMode.CLOCK_OUT_CONFIRM) {
+                TimeTrackerMath.filterBlockingClockOutConflicts(singleConflicts)
+            } else {
+                singleConflicts
+            }
+            val canSavePrimary = !isCheckingConflicts &&
+                selectedJob != null &&
                 parsedDate != null &&
                 timeOrderValid &&
-                (!repeatWeekly && singleConflicts.isEmpty() ||
+                (!repeatWeekly && blockingSingleConflicts.isEmpty() ||
                     repeatWeekly && preview != null && preview.conflicts.isEmpty() && preview.validDates.isNotEmpty())
 
             Row(

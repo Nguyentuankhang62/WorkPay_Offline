@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -73,6 +75,17 @@ fun TimeTrackerScreen(
                 TimeTrackerMath.computeElapsedMillis(it.startEpochMillis, System.currentTimeMillis())
             } ?: 0L
         )
+    }
+
+    // Tự động làm mới ngày hiện tại mỗi khi mở lại màn hình sau nửa đêm
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                viewModel.refreshTodayIfChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Vòng lặp UI tự đóng băng hoàn toàn khi tắt màn hình hoặc chuyển app xuống nền
@@ -209,7 +222,14 @@ fun TimeTrackerScreen(
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
-                            OutlinedButton(onClick = { viewModel.startShift(plannedJob.id) }) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.startShift(
+                                        jobIdOverride = plannedJob.id,
+                                        plannedShiftId = nextPlanned.id
+                                    )
+                                }
+                            ) {
                                 Text("Vào ca")
                             }
                         }
@@ -425,6 +445,7 @@ fun TimeTrackerScreen(
         ShiftEditorSheet(
             mode = ShiftEditorMode.CLOCK_OUT_CONFIRM,
             availableJobs = listOfNotNull(state.activeJob ?: state.activePaidJobs.firstOrNull()),
+            initialShiftId = draft.resolvedShiftId,
             initialJobId = activeShift.jobId,
             initialDate = draft.date,
             initialStartMinute = draft.startMinuteOfDay,

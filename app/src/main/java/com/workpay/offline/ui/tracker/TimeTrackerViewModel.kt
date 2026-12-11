@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.PayrollCalculator
+import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.logic.TimeTrackerMath
 import com.workpay.offline.domain.model.ActiveShiftState
 import com.workpay.offline.domain.model.ClockOutDraft
@@ -114,26 +115,46 @@ class TimeTrackerViewModel(
     }
 
     /**
-     * Bắt đầu ca làm: Chỉ ghi đúng 2 con số (jobId, startEpochMillis) vào Preferences DataStore.
+     * Bắt đầu ca làm: Chỉ ghi mốc thời gian vào Preferences DataStore (kèm plannedShiftId nếu vào từ ca dự kiến).
      */
-    fun startShift(jobIdOverride: Long? = null) {
+    fun startShift(jobIdOverride: Long? = null, plannedShiftId: Long? = null) {
         val jobId = jobIdOverride ?: uiState.value.selectedJobId
         if (jobId <= 0L) return
         viewModelScope.launch {
-            prefs.startShift(jobId = jobId, startEpochMillis = System.currentTimeMillis())
+            prefs.startShift(
+                jobId = jobId,
+                startEpochMillis = System.currentTimeMillis(),
+                linkedPlannedShiftId = plannedShiftId
+            )
             bannerMessageFlow.value = null
         }
     }
 
     /**
-     * Mở BottomSheet xác nhận kết thúc ca với giờ ra thực tế mặc định tính từ Timestamp Diffing.
+     * Mở BottomSheet xác nhận kết thúc ca, tự động khớp với ca dự kiến PLANNED (nếu có) để không tự chặn trùng lịch.
      */
     fun requestClockOut() {
         val active = uiState.value.activeShift ?: return
-        clockOutDraftFlow.value = TimeTrackerMath.computeClockOutDraft(
-            startEpochMillis = active.startEpochMillis,
-            endEpochMillis = System.currentTimeMillis()
-        )
+        viewModelScope.launch {
+            val rawDraft = TimeTrackerMath.computeClockOutDraft(
+                startEpochMillis = active.startEpochMillis,
+                endEpochMillis = System.currentTimeMillis()
+            )
+            val startLocal = LocalDate.parse(rawDraft.date)
+            val nearby = repository.getShiftsInRangeOnce(
+                startDate = startLocal.minusDays(1).toString(),
+                endDate = startLocal.plusDays(1).toString()
+            )
+            val resolvedId = TimeTrackerMath.resolveClockOutTargetShiftId(
+                jobId = active.jobId,
+                candidateDate = rawDraft.date,
+                startMinuteOfDay = rawDraft.startMinuteOfDay,
+                endMinuteOfDay = rawDraft.endMinuteOfDay,
+                nearbyShifts = nearby,
+                linkedPlannedShiftId = active.linkedPlannedShiftId
+            )
+            clockOutDraftFlow.value = rawDraft.copy(resolvedShiftId = resolvedId)
+        }
     }
 
     fun dismissClockOutSheet() {
@@ -167,13 +188,23 @@ class TimeTrackerViewModel(
     }
 
     /**
-     * Lưu ca COMPLETED khi xác nhận kết thúc ca (kèm giờ ra đã chỉnh sửa & Tip) và xóa trạng thái DataStore.
+     * Lưu ca COMPLETED khi xác nhận kết thúc ca (nâng cấp ca dự kiến nếu khớp ID) và xóa trạng thái DataStore.
      */
     fun confirmClockOut(submission: ShiftEditorSubmission) {
         viewModelScope.launch {
             val job = uiState.value.allJobsById[submission.jobId] ?: return@launch
+            val conflicts = repository.checkConflicts(
+                date = submission.date,
+                startMinute = submission.startMinuteOfDay,
+                endMinute = submission.endMinuteOfDay,
+                excludeShiftId = submission.shiftId.takeIf { it > 0L }
+            )
+            if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = true)) {
+                bannerMessageFlow.value = "Không thể lưu: Khung giờ bị trùng với một ca đã chốt công trước đó!"
+                return@launch
+            }
             val savedShift = Shift(
-                id = 0L,
+                id = submission.shiftId,
                 jobId = job.id,
                 date = submission.date,
                 startMinuteOfDay = submission.startMinuteOfDay,
@@ -201,6 +232,16 @@ class TimeTrackerViewModel(
     fun saveBackfillShift(submission: ShiftEditorSubmission) {
         viewModelScope.launch {
             val job = uiState.value.allJobsById[submission.jobId] ?: return@launch
+            val conflicts = repository.checkConflicts(
+                date = submission.date,
+                startMinute = submission.startMinuteOfDay,
+                endMinute = submission.endMinuteOfDay,
+                excludeShiftId = null
+            )
+            if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = false)) {
+                bannerMessageFlow.value = "Không thể lưu ca bù do bị trùng lịch trong ngày ${submission.date}."
+                return@launch
+            }
             val savedShift = Shift(
                 id = 0L,
                 jobId = job.id,

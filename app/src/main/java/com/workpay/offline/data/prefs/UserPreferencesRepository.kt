@@ -30,6 +30,7 @@ class UserPreferencesRepository(context: Context) {
     private object Keys {
         val ACTIVE_JOB_ID = longPreferencesKey("active_job_id")
         val ACTIVE_START_EPOCH_MILLIS = longPreferencesKey("active_start_epoch_millis")
+        val ACTIVE_PLANNED_SHIFT_ID = longPreferencesKey("active_planned_shift_id")
         val BIOMETRIC_PAYROLL_ENABLED = booleanPreferencesKey("biometric_payroll_enabled")
         val LOCKSCREEN_SCHEDULE_ENABLED = booleanPreferencesKey("lockscreen_schedule_enabled")
     }
@@ -45,8 +46,13 @@ class UserPreferencesRepository(context: Context) {
     val activeShiftFlow: Flow<ActiveShiftState?> = safeData.map { prefs ->
         val jobId = prefs[Keys.ACTIVE_JOB_ID]
         val startMillis = prefs[Keys.ACTIVE_START_EPOCH_MILLIS]
+        val plannedId = prefs[Keys.ACTIVE_PLANNED_SHIFT_ID]?.takeIf { it > 0L }
         if (jobId != null && startMillis != null && jobId > 0L && startMillis > 0L) {
-            ActiveShiftState(jobId = jobId, startEpochMillis = startMillis)
+            ActiveShiftState(
+                jobId = jobId,
+                startEpochMillis = startMillis,
+                linkedPlannedShiftId = plannedId
+            )
         } else {
             null
         }
@@ -60,10 +66,19 @@ class UserPreferencesRepository(context: Context) {
         prefs[Keys.LOCKSCREEN_SCHEDULE_ENABLED] ?: false
     }
 
-    suspend fun startShift(jobId: Long, startEpochMillis: Long) {
+    suspend fun startShift(
+        jobId: Long,
+        startEpochMillis: Long,
+        linkedPlannedShiftId: Long? = null
+    ) {
         dataStore.edit { prefs ->
             prefs[Keys.ACTIVE_JOB_ID] = jobId
             prefs[Keys.ACTIVE_START_EPOCH_MILLIS] = startEpochMillis
+            if (linkedPlannedShiftId != null && linkedPlannedShiftId > 0L) {
+                prefs[Keys.ACTIVE_PLANNED_SHIFT_ID] = linkedPlannedShiftId
+            } else {
+                prefs.remove(Keys.ACTIVE_PLANNED_SHIFT_ID)
+            }
         }
     }
 
@@ -71,6 +86,7 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { prefs ->
             prefs.remove(Keys.ACTIVE_JOB_ID)
             prefs.remove(Keys.ACTIVE_START_EPOCH_MILLIS)
+            prefs.remove(Keys.ACTIVE_PLANNED_SHIFT_ID)
         }
     }
 
