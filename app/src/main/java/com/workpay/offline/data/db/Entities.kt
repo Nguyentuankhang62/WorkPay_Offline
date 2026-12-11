@@ -1,0 +1,151 @@
+package com.workpay.offline.data.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.workpay.offline.domain.model.Job
+import com.workpay.offline.domain.model.MonthlyAdjustment
+import com.workpay.offline.domain.model.Shift
+import com.workpay.offline.domain.model.ShiftStatus
+
+/**
+ * Bảng lưu công việc tính lương (isPaid = true) hoặc mục lịch bận không lương (isPaid = false).
+ */
+@Entity(tableName = "jobs")
+data class JobEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val name: String,
+    val hourlyRate: Long,
+    val colorHex: String,
+    val isPaid: Boolean = true,
+    val isActive: Boolean = true
+) {
+    fun toDomain(): Job = Job(
+        id = id,
+        name = name,
+        hourlyRate = hourlyRate,
+        colorHex = colorHex,
+        isPaid = isPaid,
+        isActive = isActive
+    )
+
+    companion object {
+        fun fromDomain(job: Job): JobEntity = JobEntity(
+            id = job.id,
+            name = job.name.trim(),
+            hourlyRate = if (job.isPaid) job.hourlyRate.coerceAtLeast(0L) else 0L,
+            colorHex = job.colorHex,
+            isPaid = job.isPaid,
+            isActive = job.isActive
+        )
+    }
+}
+
+/**
+ * Bảng lưu ca làm việc và lịch trình cá nhân.
+ * Dùng khóa ngoại RESTRICT để ngăn xóa nhầm công việc đã có dữ liệu lịch sử lương.
+ */
+@Entity(
+    tableName = "shifts",
+    foreignKeys = [
+        ForeignKey(
+            entity = JobEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["jobId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["date"]),
+        Index(value = ["jobId"]),
+        Index(value = ["date", "status"])
+    ]
+)
+data class ShiftEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val jobId: Long,
+    val date: String,
+    val startMinuteOfDay: Int,
+    val endMinuteOfDay: Int,
+    val hourlyRateSnapshot: Long,
+    val multiplier: Double = 1.0,
+    val bonusAmount: Long = 0L,
+    val status: ShiftStatus,
+    val note: String = ""
+) {
+    fun toDomain(): Shift = Shift(
+        id = id,
+        jobId = jobId,
+        date = date,
+        startMinuteOfDay = startMinuteOfDay,
+        endMinuteOfDay = endMinuteOfDay,
+        hourlyRateSnapshot = hourlyRateSnapshot,
+        multiplier = multiplier,
+        bonusAmount = bonusAmount,
+        status = status,
+        note = note
+    )
+
+    companion object {
+        fun fromDomain(shift: Shift): ShiftEntity = ShiftEntity(
+            id = shift.id,
+            jobId = shift.jobId,
+            date = shift.date,
+            startMinuteOfDay = shift.startMinuteOfDay,
+            endMinuteOfDay = shift.endMinuteOfDay,
+            hourlyRateSnapshot = shift.hourlyRateSnapshot.coerceAtLeast(0L),
+            multiplier = shift.multiplier.coerceAtLeast(0.1),
+            bonusAmount = shift.bonusAmount.coerceAtLeast(0L),
+            status = shift.status,
+            note = shift.note.trim()
+        )
+    }
+}
+
+/**
+ * Bảng lưu khoản thưởng, phụ cấp (số dương) hoặc khấu trừ (số âm) theo tháng của từng công việc.
+ */
+@Entity(
+    tableName = "monthly_adjustments",
+    foreignKeys = [
+        ForeignKey(
+            entity = JobEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["jobId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["yearMonth"]),
+        Index(value = ["jobId", "yearMonth"])
+    ]
+)
+data class MonthlyAdjustmentEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val jobId: Long,
+    val yearMonth: String,
+    val title: String,
+    val amount: Long
+) {
+    fun toDomain(): MonthlyAdjustment = MonthlyAdjustment(
+        id = id,
+        jobId = jobId,
+        yearMonth = yearMonth,
+        title = title,
+        amount = amount
+    )
+
+    companion object {
+        fun fromDomain(adjustment: MonthlyAdjustment): MonthlyAdjustmentEntity = MonthlyAdjustmentEntity(
+            id = adjustment.id,
+            jobId = adjustment.jobId,
+            yearMonth = adjustment.yearMonth,
+            title = adjustment.title.trim(),
+            amount = adjustment.amount
+        )
+    }
+}
