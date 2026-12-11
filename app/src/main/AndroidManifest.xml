@@ -10,6 +10,9 @@
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
+    <!-- Quyền hiển thị thông báo tĩnh lịch làm & học hôm nay trên màn hình khóa (tùy chọn do người dùng bật) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".WorkPayApplication"
         android:allowBackup="false"
@@ -28,6 +31,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".notification.LockscreenDateRolloverReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.workpay.offline.ACTION_MIDNIGHT_ROLLOVER" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

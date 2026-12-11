@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.workpay.offline.domain.model.ActiveShiftState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -19,8 +20,8 @@ private val Context.workPayDataStore: DataStore<Preferences> by preferencesDataS
 )
 
 /**
- * Lưu trữ siêu nhẹ cho trạng thái ca đang bấm giờ (Timestamp Diffing) và tùy chọn khóa bảo mật.
- * Tuyệt đối không chạy bất kỳ dịch vụ nền nào khi tắt màn hình.
+ * Lưu trữ siêu nhẹ cho trạng thái ca đang bấm giờ (Timestamp Diffing), khóa sinh trắc học
+ * và tùy chọn hiển thị lịch hôm nay trên màn hình khóa.
  */
 class UserPreferencesRepository(context: Context) {
 
@@ -30,6 +31,7 @@ class UserPreferencesRepository(context: Context) {
         val ACTIVE_JOB_ID = longPreferencesKey("active_job_id")
         val ACTIVE_START_EPOCH_MILLIS = longPreferencesKey("active_start_epoch_millis")
         val BIOMETRIC_PAYROLL_ENABLED = booleanPreferencesKey("biometric_payroll_enabled")
+        val LOCKSCREEN_SCHEDULE_ENABLED = booleanPreferencesKey("lockscreen_schedule_enabled")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -54,6 +56,10 @@ class UserPreferencesRepository(context: Context) {
         prefs[Keys.BIOMETRIC_PAYROLL_ENABLED] ?: false
     }
 
+    val lockscreenScheduleEnabledFlow: Flow<Boolean> = safeData.map { prefs ->
+        prefs[Keys.LOCKSCREEN_SCHEDULE_ENABLED] ?: false
+    }
+
     suspend fun startShift(jobId: Long, startEpochMillis: Long) {
         dataStore.edit { prefs ->
             prefs[Keys.ACTIVE_JOB_ID] = jobId
@@ -72,5 +78,17 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { prefs ->
             prefs[Keys.BIOMETRIC_PAYROLL_ENABLED] = enabled
         }
+    }
+
+    suspend fun setLockscreenScheduleEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LOCKSCREEN_SCHEDULE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun getLockscreenSnapshotOnce(): Pair<Boolean, ActiveShiftState?> {
+        val enabled = lockscreenScheduleEnabledFlow.first()
+        val active = activeShiftFlow.first()
+        return enabled to active
     }
 }
