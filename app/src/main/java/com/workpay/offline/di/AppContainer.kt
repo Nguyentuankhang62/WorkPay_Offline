@@ -7,6 +7,7 @@ import com.workpay.offline.data.db.AppDatabase
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.ui.jobs.JobsViewModel
+import com.workpay.offline.ui.schedule.ScheduleViewModel
 import com.workpay.offline.ui.tracker.TimeTrackerViewModel
 
 /**
@@ -34,6 +35,9 @@ class AppContainer(context: Context) {
                 return when {
                     modelClass.isAssignableFrom(TimeTrackerViewModel::class.java) -> {
                         TimeTrackerViewModel(repository, preferencesRepository) as T
+                    }
+                    modelClass.isAssignableFrom(ScheduleViewModel::class.java) -> {
+                        ScheduleViewModel(repository) as T
                     }
                     modelClass.isAssignableFrom(JobsViewModel::class.java) -> {
                         JobsViewModel(repository, preferencesRepository) as T

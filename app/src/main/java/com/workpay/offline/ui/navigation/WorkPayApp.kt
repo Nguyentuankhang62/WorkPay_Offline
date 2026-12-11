@@ -20,6 +20,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.workpay.offline.di.AppContainer
 import com.workpay.offline.ui.jobs.JobsScreen
 import com.workpay.offline.ui.jobs.JobsViewModel
+import com.workpay.offline.ui.schedule.ScheduleScreen
+import com.workpay.offline.ui.schedule.ScheduleViewModel
 import com.workpay.offline.ui.tracker.TimeTrackerScreen
 import com.workpay.offline.ui.tracker.TimeTrackerViewModel
 
@@ -31,6 +33,7 @@ fun WorkPayApp(container: AppContainer) {
     var currentTab by rememberSaveable { mutableStateOf(WorkPayDestination.TRACKER) }
 
     val trackerViewModel: TimeTrackerViewModel = viewModel(factory = container.viewModelFactory)
+    val scheduleViewModel: ScheduleViewModel = viewModel(factory = container.viewModelFactory)
     val jobsViewModel: JobsViewModel = viewModel(factory = container.viewModelFactory)
 
     Scaffold(
@@ -64,10 +67,16 @@ fun WorkPayApp(container: AppContainer) {
                         onNavigateToJobs = { currentTab = WorkPayDestination.JOBS }
                     )
                 }
+                WorkPayDestination.SCHEDULE -> {
+                    ScheduleScreen(
+                        viewModel = scheduleViewModel,
+                        onNavigateToJobs = { currentTab = WorkPayDestination.JOBS }
+                    )
+                }
                 WorkPayDestination.JOBS -> {
                     JobsScreen(viewModel = jobsViewModel)
                 }
-                else -> {
+                WorkPayDestination.PAYROLL -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
