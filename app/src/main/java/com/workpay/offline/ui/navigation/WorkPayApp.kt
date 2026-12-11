@@ -16,7 +16,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.workpay.offline.di.AppContainer
+import com.workpay.offline.ui.jobs.JobsScreen
+import com.workpay.offline.ui.jobs.JobsViewModel
+import com.workpay.offline.ui.tracker.TimeTrackerScreen
+import com.workpay.offline.ui.tracker.TimeTrackerViewModel
 
 /**
  * Khung điều hướng 4 Tab chính của ứng dụng WorkPay Offline.
@@ -24,6 +29,9 @@ import com.workpay.offline.di.AppContainer
 @Composable
 fun WorkPayApp(container: AppContainer) {
     var currentTab by rememberSaveable { mutableStateOf(WorkPayDestination.TRACKER) }
+
+    val trackerViewModel: TimeTrackerViewModel = viewModel(factory = container.viewModelFactory)
+    val jobsViewModel: JobsViewModel = viewModel(factory = container.viewModelFactory)
 
     Scaffold(
         bottomBar = {
@@ -47,13 +55,30 @@ fun WorkPayApp(container: AppContainer) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
+                .padding(innerPadding)
         ) {
-            Text(
-                text = "WorkPay Offline — ${currentTab.title}",
-                style = MaterialTheme.typography.titleMedium
-            )
+            when (currentTab) {
+                WorkPayDestination.TRACKER -> {
+                    TimeTrackerScreen(
+                        viewModel = trackerViewModel,
+                        onNavigateToJobs = { currentTab = WorkPayDestination.JOBS }
+                    )
+                }
+                WorkPayDestination.JOBS -> {
+                    JobsScreen(viewModel = jobsViewModel)
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Đang hoàn thiện tab ${currentTab.title}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            }
         }
     }
 }
