@@ -21,13 +21,14 @@ data class JobsUiState(
     val activeUnpaidBlocks: List<Job> = emptyList(),
     val inactiveJobs: List<Job> = emptyList(),
     val biometricEnabled: Boolean = false,
+    val lockscreenScheduleEnabled: Boolean = false,
     val pendingRestorePayload: BackupPayload? = null,
     val statusMessage: String? = null
 )
 
 /**
  * ViewModel cho Tab 4: Quản lý không giới hạn Công việc tính lương, Lịch học/cá nhân không lương,
- * cài đặt khóa sinh trắc học và sao lưu/khôi phục JSON & CSV qua Storage Access Framework.
+ * cài đặt khóa sinh trắc học, lịch màn hình khóa và sao lưu/khôi phục JSON & CSV qua SAF.
  */
 class JobsViewModel(
     private val repository: WorkPayRepository,
@@ -40,14 +41,16 @@ class JobsViewModel(
     val uiState: StateFlow<JobsUiState> = combine(
         repository.observeAllJobs(),
         prefs.biometricPayrollEnabledFlow,
+        prefs.lockscreenScheduleEnabledFlow,
         pendingRestoreFlow,
         statusMessageFlow
-    ) { allJobs, biometricEnabled, pendingRestore, message ->
+    ) { allJobs, biometricEnabled, lockscreenEnabled, pendingRestore, message ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
             activeUnpaidBlocks = allJobs.filter { it.isActive && !it.isPaid },
             inactiveJobs = allJobs.filter { !it.isActive },
             biometricEnabled = biometricEnabled,
+            lockscreenScheduleEnabled = lockscreenEnabled,
             pendingRestorePayload = pendingRestore,
             statusMessage = message
         )
@@ -112,6 +115,17 @@ class JobsViewModel(
                 "Đã bật khóa sinh trắc học cho Bảng lương."
             } else {
                 "Đã tắt khóa sinh trắc học Bảng lương."
+            }
+        }
+    }
+
+    fun setLockscreenScheduleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setLockscreenScheduleEnabled(enabled)
+            statusMessageFlow.value = if (enabled) {
+                "Đã bật hiển thị lịch hôm nay trên màn hình khóa (ẩn số liệu lương)."
+            } else {
+                "Đã tắt hiển thị lịch trên màn hình khóa."
             }
         }
     }

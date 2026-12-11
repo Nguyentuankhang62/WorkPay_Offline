@@ -1,5 +1,7 @@
 package com.workpay.offline.ui.jobs
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workpay.offline.notification.LockscreenScheduleNotifier
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.WorkPayIcons
 import com.workpay.offline.ui.payroll.BiometricAuthHelper
@@ -43,14 +46,10 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Khối Bảo mật cục bộ & Sao lưu dữ liệu qua Storage Access Framework (SAF).
- * Không xin bất kỳ quyền đọc/ghi bộ nhớ ngoài nào — người dùng chủ động chọn nơi lưu file.
+ * Khối Bảo mật cục bộ, Lịch màn hình khóa 0% pin ngầm & Sao lưu dữ liệu qua SAF.
  */
 @Composable
-fun BackupAndSecuritySection(
-    viewModel: JobsViewModel,
-    extraUtilityRow: (@Composable () -> Unit)? = null
-) {
+fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -58,6 +57,17 @@ fun BackupAndSecuritySection(
     var csvExportMonth by remember { mutableStateOf(YearMonth.now()) }
     var pendingJsonOut by remember { mutableStateOf<String?>(null) }
     var pendingCsvOut by remember { mutableStateOf<String?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.setLockscreenScheduleEnabled(true)
+        } else {
+            viewModel.setLockscreenScheduleEnabled(false)
+            viewModel.postStatusMessage("Cần cấp quyền Thông báo để hiển thị lịch trên màn hình khóa.")
+        }
+    }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -131,7 +141,6 @@ fun BackupAndSecuritySection(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         HorizontalDivider()
 
-        // Thẻ 1: Bảo mật riêng tư cục bộ
         Text("Bảo mật & Tiện ích cục bộ", style = MaterialTheme.typography.titleMedium)
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -174,14 +183,42 @@ fun BackupAndSecuritySection(
                     )
                 }
 
-                if (extraUtilityRow != null) {
-                    HorizontalDivider()
-                    extraUtilityRow()
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hiện lịch hôm nay trên màn hình khóa",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Chỉ hiện khung giờ làm & lịch học hôm nay (ẩn toàn bộ số tiền lương), 0% hao pin ngầm",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.lockscreenScheduleEnabled,
+                        onCheckedChange = { wantEnable ->
+                            if (!wantEnable) {
+                                viewModel.setLockscreenScheduleEnabled(false)
+                            } else if (LockscreenScheduleNotifier.hasNotificationPermission(context)) {
+                                viewModel.setLockscreenScheduleEnabled(true)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setLockscreenScheduleEnabled(true)
+                            }
+                        }
+                    )
                 }
             }
         }
 
-        // Thẻ 2: Sao lưu JSON & Xuất đối chiếu Excel CSV (SAF)
         Text("Sao lưu & Xuất đối chiếu (100% Offline SAF)", style = MaterialTheme.typography.titleMedium)
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -258,7 +295,6 @@ fun BackupAndSecuritySection(
         }
     }
 
-    // Hộp thoại xác nhận trước khi ghi đè dữ liệu từ bản sao lưu JSON
     state.pendingRestorePayload?.let { payload ->
         AlertDialog(
             onDismissRequest = { viewModel.cancelPendingRestore() },
