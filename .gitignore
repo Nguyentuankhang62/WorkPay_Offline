@@ -1,0 +1,21 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Superpowers execution scratchpad
+.superpowers/
+
+# Keystores & unsigned temporary artifacts
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
