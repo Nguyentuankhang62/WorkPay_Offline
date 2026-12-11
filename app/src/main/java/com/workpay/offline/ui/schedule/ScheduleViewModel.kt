@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ConflictDetector
+import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
@@ -243,6 +244,16 @@ class ScheduleViewModel(
                     selectDate(LocalDate.parse(targetDates.first()))
                 }
             } else {
+                val conflicts = repository.checkConflicts(
+                    date = submission.date,
+                    startMinute = submission.startMinuteOfDay,
+                    endMinute = submission.endMinuteOfDay,
+                    excludeShiftId = submission.shiftId.takeIf { it > 0L }
+                )
+                if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = false)) {
+                    bannerFlow.value = "Không thể lưu: Lịch bị trùng với ${conflicts.first().conflictingJobName}!"
+                    return@launch
+                }
                 val shift = Shift(
                     id = submission.shiftId,
                     jobId = job.id,

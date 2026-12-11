@@ -7,11 +7,13 @@ import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.backup.CsvExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
+import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.model.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
@@ -99,6 +101,11 @@ class JobsViewModel(
 
     fun tryDeleteJob(job: Job) {
         viewModelScope.launch {
+            val activeShift = prefs.activeShiftFlow.first()
+            if (!SafeguardRules.canHardDeleteJob(job.id, 0, 0, activeShift)) {
+                statusMessageFlow.value = "Không thể xóa \"${job.name}\" khi đang bấm giờ làm việc cho mục này!"
+                return@launch
+            }
             val deleted = repository.deleteJobIfUnused(job.id)
             statusMessageFlow.value = if (deleted) {
                 "Đã xóa \"${job.name}\""

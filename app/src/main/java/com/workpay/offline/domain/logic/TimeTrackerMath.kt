@@ -1,6 +1,9 @@
 package com.workpay.offline.domain.logic
 
 import com.workpay.offline.domain.model.ClockOutDraft
+import com.workpay.offline.domain.model.Shift
+import com.workpay.offline.domain.model.ShiftConflict
+import com.workpay.offline.domain.model.ShiftStatus
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -14,6 +17,43 @@ object TimeTrackerMath {
 
     fun computeElapsedMillis(startEpochMillis: Long, nowEpochMillis: Long): Long {
         return (nowEpochMillis - startEpochMillis).coerceAtLeast(0L)
+    }
+
+    /**
+     * Tìm ca dự kiến (PLANNED) tương ứng của cùng một công việc để khi bấm "Kết thúc ca" sẽ chuyển thẳng
+     * ca dự kiến đó sang COMPLETED thay vì tự chặn trùng lịch với chính ca đã xếp.
+     */
+    fun resolveClockOutTargetShiftId(
+        jobId: Long,
+        candidateDate: String,
+        startMinuteOfDay: Int,
+        endMinuteOfDay: Int,
+        nearbyShifts: List<Shift>,
+        linkedPlannedShiftId: Long? = null
+    ): Long {
+        if (linkedPlannedShiftId != null && linkedPlannedShiftId > 0L) {
+            val exactLinked = nearbyShifts.firstOrNull {
+                it.id == linkedPlannedShiftId && it.jobId == jobId && it.status == ShiftStatus.PLANNED
+            }
+            if (exactLinked != null) return exactLinked.id
+        }
+
+        val matchingSameJobPlanned = nearbyShifts.firstOrNull { existing ->
+            existing.jobId == jobId &&
+                existing.status == ShiftStatus.PLANNED &&
+                existing.date == candidateDate &&
+                startMinuteOfDay < existing.endMinuteOfDay &&
+                endMinuteOfDay > existing.startMinuteOfDay
+        }
+        return matchingSameJobPlanned?.id ?: 0L
+    }
+
+    /**
+     * Khi người dùng chốt ca vừa làm thực tế (CLOCK_OUT_CONFIRM), chỉ chặn cứng nếu trùng với một ca
+     * COMPLETED đã tính tiền trước đó; nếu lấn vào lịch dự kiến PLANNED thì vẫn hiện cảnh báo nhưng cho phép chốt công.
+     */
+    fun filterBlockingClockOutConflicts(conflicts: List<ShiftConflict>): List<ShiftConflict> {
+        return conflicts.filter { it.conflictingShift.status == ShiftStatus.COMPLETED }
     }
 
     /**
