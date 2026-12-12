@@ -12,6 +12,8 @@
 
     <!-- Quyền hiển thị thông báo tĩnh lịch làm & học hôm nay trên màn hình khóa -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Quyền đặt ảnh nền màn hình khóa đè khung lịch 1 tuần (chỉ chạy khi người dùng bấm) -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <application
         android:name=".WorkPayApplication"

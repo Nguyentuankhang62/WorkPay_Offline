@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workpay.offline.domain.model.AppColorPreset
 import com.workpay.offline.domain.model.AppIconStyle
 import com.workpay.offline.domain.model.AppThemeMode
+import com.workpay.offline.domain.model.WidgetBgColor
 import com.workpay.offline.notification.LockscreenScheduleNotifier
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.WorkPayIcons
@@ -151,6 +152,14 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
         }
     }
 
+    val pickLockscreenPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.applyWeekScheduleToLockscreenWallpaper(context, uri)
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
@@ -241,6 +250,43 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                             label = { Text(style.label, maxLines = 1) }
                         )
                     }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                Text("Nền khung lịch tuần (Màn hình khóa và Widget)", style = MaterialTheme.typography.titleMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                ) {
+                    WidgetBgColor.entries.forEach { bg ->
+                        FilterChip(
+                            selected = state.appearance.widgetBgColor == bg,
+                            onClick = { viewModel.setWidgetBgColor(bg) },
+                            label = { Text(bg.label, maxLines = 1) }
+                        )
+                    }
+                }
+
+                Text("Độ mờ nền khung lịch", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    listOf(0 to "Trong suốt", 35 to "Mờ 35%", 55 to "Mờ 55%", 80 to "Đậm 80%").forEach { (pct, lbl) ->
+                        FilterChip(
+                            selected = state.appearance.widgetOpacityPercent == pct,
+                            onClick = { viewModel.setWidgetOpacityPercent(pct) },
+                            label = { Text(lbl, maxLines = 1) }
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { pickLockscreenPhotoLauncher.launch(arrayOf("image/*")) },
+                    shape = WorkPayShapes.button,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(WorkPayIcons.LockscreenPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Chọn ảnh nền và Đè khung lịch tuần lên Màn hình khóa", maxLines = 1)
                 }
             }
         }

@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import com.workpay.offline.MainActivity
 import com.workpay.offline.R
 import com.workpay.offline.domain.logic.WeekWidgetDayColumn
+import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.notification.LockscreenScheduleNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Widget khung 1 tuần trong suốt (7 ngày T.2..CN) đè trực tiếp lên ảnh nền màn hình khóa / màn hình chính,
- * giúp xem nhanh lịch cả tuần mà không cần mở khóa hay vào app (ẩn hoàn toàn số tiền lương).
+ * hỗ trợ tùy chỉnh màu nền và độ trong suốt (0%..80%) từ Tab Công việc.
  */
 class WorkPayWeekWidgetProvider : AppWidgetProvider() {
 
@@ -52,7 +53,11 @@ class WorkPayWeekWidgetProvider : AppWidgetProvider() {
             intArrayOf(R.id.slot_6_0, R.id.slot_6_1, R.id.slot_6_2)
         )
 
-        fun pushWeekWidget(context: Context, columns: List<WeekWidgetDayColumn>) {
+        fun pushWeekWidget(
+            context: Context,
+            columns: List<WeekWidgetDayColumn>,
+            appearance: AppAppearanceConfig = AppAppearanceConfig()
+        ) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, WorkPayWeekWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
@@ -68,14 +73,23 @@ class WorkPayWeekWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val bgAlpha = ((appearance.widgetOpacityPercent.coerceIn(0, 100) / 100f) * 255f).toInt()
+            val bgColor = appearance.widgetBgColor.colorInt
+            val headerMainColor = if (appearance.widgetBgColor.isLightText) Color.WHITE else 0xFF141A18.toInt()
+            val headerSubColor = if (appearance.widgetBgColor.isLightText) 0xD0FFFFFF.toInt() else 0xC02A3430.toInt()
+
             ids.forEach { widgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_week_schedule)
                 views.setOnClickPendingIntent(R.id.week_widget_root, pendingIntent)
+                views.setInt(R.id.week_widget_bg, "setColorFilter", bgColor)
+                views.setInt(R.id.week_widget_bg, "setImageAlpha", bgAlpha)
 
                 for (colIdx in 0..6) {
                     val col = columns[colIdx]
                     views.setTextViewText(DOW_IDS[colIdx], col.dayShortLabel)
                     views.setTextViewText(DAY_IDS[colIdx], col.dayNumberText)
+                    views.setTextColor(DOW_IDS[colIdx], headerSubColor)
+                    views.setTextColor(DAY_IDS[colIdx], headerMainColor)
                     views.setInt(
                         HEADER_IDS[colIdx],
                         "setBackgroundResource",
@@ -90,7 +104,6 @@ class WorkPayWeekWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(slotViewId, View.VISIBLE)
                             views.setTextViewText(slotViewId, "${entry.label}\n${entry.timeShort}")
                             val parsed = runCatching { Color.parseColor(entry.colorHex) }.getOrDefault(0xFF0A6B4C.toInt())
-                            // Pha màu trong suốt 82% để hòa đẹp trên ảnh nền màn hình khóa
                             val translucentColor = (parsed and 0x00FFFFFF) or (0xD2 shl 24)
                             views.setInt(slotViewId, "setBackgroundColor", translucentColor)
                         } else {
