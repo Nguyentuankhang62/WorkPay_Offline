@@ -26,8 +26,16 @@ enum class AppIconStyle(val label: String) {
     FILLED("Đậm nét")
 }
 
+enum class WidgetBgColor(val label: String, val colorInt: Int, val isLightText: Boolean) {
+    DARK_GLASS("Đen kính mờ", 0xFF121816.toInt(), true),
+    SLATE_BLUE("Xanh than", 0xFF151C28.toInt(), true),
+    WHITE_FROST("Trắng sữa", 0xFFFFFFFF.toInt(), false)
+}
+
 data class AppAppearanceConfig(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val colorPreset: AppColorPreset = AppColorPreset.EMERALD,
-    val iconStyle: AppIconStyle = AppIconStyle.ROUNDED
+    val iconStyle: AppIconStyle = AppIconStyle.ROUNDED,
+    val widgetBgColor: WidgetBgColor = WidgetBgColor.DARK_GLASS,
+    val widgetOpacityPercent: Int = 55
 )

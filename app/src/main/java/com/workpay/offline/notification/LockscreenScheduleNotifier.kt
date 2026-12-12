@@ -18,10 +18,12 @@ import com.workpay.offline.MainActivity
 import com.workpay.offline.R
 import com.workpay.offline.WorkPayApplication
 import com.workpay.offline.domain.logic.LockscreenScheduleFormatter
+import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.widget.WorkPayTodayWidgetProvider
 import com.workpay.offline.widget.WorkPayWeekWidgetProvider
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -74,7 +76,8 @@ object LockscreenScheduleNotifier {
         enabled: Boolean,
         todayDate: String,
         shiftsInWindow: List<Shift>,
-        jobsById: Map<Long, Job>
+        jobsById: Map<Long, Job>,
+        appearance: AppAppearanceConfig = AppAppearanceConfig()
     ) {
         val appContext = context.applicationContext
         val todayLocal = runCatching { LocalDate.parse(todayDate) }.getOrElse { LocalDate.now() }
@@ -93,7 +96,7 @@ object LockscreenScheduleNotifier {
 
         // Luôn cập nhật cả Widget Hôm nay và Widget Khung 1 tuần trong suốt đè lên ảnh nền
         WorkPayTodayWidgetProvider.pushWidgetContent(appContext, todayWidgetContent)
-        WorkPayWeekWidgetProvider.pushWeekWidget(appContext, weekColumns)
+        WorkPayWeekWidgetProvider.pushWeekWidget(appContext, weekColumns, appearance)
 
         if (!enabled || !canPostNotificationsNow(appContext)) {
             NotificationManagerCompat.from(appContext).cancel(NOTIFICATION_ID)
@@ -162,6 +165,7 @@ object LockscreenScheduleNotifier {
         val app = context.applicationContext as? WorkPayApplication ?: return
         val container = app.container
         val (enabled, _) = container.preferencesRepository.getLockscreenSnapshotOnce()
+        val appearance = container.preferencesRepository.appearanceConfigFlow.first()
         val today = LocalDate.now()
         val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
         val sunday = monday.plusDays(6)
@@ -175,7 +179,8 @@ object LockscreenScheduleNotifier {
             enabled = enabled,
             todayDate = today.toString(),
             shiftsInWindow = shifts,
-            jobsById = jobsById
+            jobsById = jobsById,
+            appearance = appearance
         )
     }
 

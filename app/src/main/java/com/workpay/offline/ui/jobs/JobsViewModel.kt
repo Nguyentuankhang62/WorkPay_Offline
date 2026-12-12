@@ -1,5 +1,7 @@
 package com.workpay.offline.ui.jobs
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.backup.BackupPayload
@@ -13,12 +15,17 @@ import com.workpay.offline.domain.model.AppIconStyle
 import com.workpay.offline.domain.model.AppThemeMode
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.domain.model.WidgetBgColor
+import com.workpay.offline.notification.LockscreenWallpaperRenderer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.YearMonth
 
 data class JobsUiState(
@@ -168,6 +175,40 @@ class JobsViewModel(
 
     fun setIconStyle(style: AppIconStyle) {
         viewModelScope.launch { prefs.setIconStyle(style) }
+    }
+
+    fun setWidgetBgColor(color: WidgetBgColor) {
+        viewModelScope.launch { prefs.setWidgetBgColor(color) }
+    }
+
+    fun setWidgetOpacityPercent(percent: Int) {
+        viewModelScope.launch { prefs.setWidgetOpacityPercent(percent) }
+    }
+
+    fun applyWeekScheduleToLockscreenWallpaper(context: Context, imageUri: Uri) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val today = LocalDate.now()
+                val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+                val sunday = monday.plusDays(6)
+                val jobs = repository.getAllJobsOnce()
+                val shifts = repository.getShiftsInRangeOnce(monday.toString(), sunday.toString())
+                val columns = LockscreenWallpaperRenderer.buildColumnsForToday(shifts, jobs)
+                val appearance = uiState.value.appearance
+                withContext(Dispatchers.IO) {
+                    LockscreenWallpaperRenderer.applyWeekScheduleToLockscreenWallpaper(
+                        context = context,
+                        imageUri = imageUri,
+                        columns = columns,
+                        appearance = appearance
+                    )
+                }
+            }
+            statusMessageFlow.value = result.fold(
+                onSuccess = { "Đã đặt ảnh nền màn hình khóa kèm khung lịch tuần thành công! Hãy khóa màn hình để xem ngay." },
+                onFailure = { "Không thể đặt ảnh nền khóa: ${it.message}" }
+            )
+        }
     }
 
     suspend fun buildBackupJson(): String {

@@ -89,11 +89,12 @@ fun WorkPayApp(container: AppContainer) {
 
             combine(
                 container.preferencesRepository.lockscreenScheduleEnabledFlow,
+                container.preferencesRepository.appearanceConfigFlow,
                 container.repository.observeAllJobs(),
                 container.repository.observeShiftsInRange(rangeStart, rangeEnd),
                 resumeTickFlow
-            ) { enabled, jobs, shifts, _ ->
-                LockscreenSyncSnapshot(enabled, todayStr, shifts, jobs.associateBy { it.id })
+            ) { enabled, appearance, jobs, shifts, _ ->
+                LockscreenSyncSnapshot(enabled, todayStr, shifts, jobs.associateBy { it.id }, appearance)
             }
         }.collectLatest { snapshot ->
             val currentSysToday = LocalDate.now().toString()
@@ -105,7 +106,8 @@ fun WorkPayApp(container: AppContainer) {
                     enabled = snapshot.enabled,
                     todayDate = snapshot.today,
                     shiftsInWindow = snapshot.shifts,
-                    jobsById = snapshot.jobsById
+                    jobsById = snapshot.jobsById,
+                    appearance = snapshot.appearance
                 )
             }
         }
@@ -179,5 +181,6 @@ private data class LockscreenSyncSnapshot(
     val enabled: Boolean,
     val today: String,
     val shifts: List<com.workpay.offline.domain.model.Shift>,
-    val jobsById: Map<Long, com.workpay.offline.domain.model.Job>
+    val jobsById: Map<Long, com.workpay.offline.domain.model.Job>,
+    val appearance: com.workpay.offline.domain.model.AppAppearanceConfig
 )

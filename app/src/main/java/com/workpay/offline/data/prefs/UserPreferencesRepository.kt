@@ -14,6 +14,7 @@ import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.AppColorPreset
 import com.workpay.offline.domain.model.AppIconStyle
 import com.workpay.offline.domain.model.AppThemeMode
+import com.workpay.offline.domain.model.WidgetBgColor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -41,6 +42,8 @@ class UserPreferencesRepository(context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val COLOR_PRESET = stringPreferencesKey("color_preset")
         val ICON_STYLE = stringPreferencesKey("icon_style")
+        val WIDGET_BG_COLOR = stringPreferencesKey("widget_bg_color")
+        val WIDGET_OPACITY = longPreferencesKey("widget_opacity")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -84,7 +87,17 @@ class UserPreferencesRepository(context: Context) {
         val icon = prefs[Keys.ICON_STYLE]?.let { name ->
             runCatching { AppIconStyle.valueOf(name) }.getOrNull()
         } ?: AppIconStyle.ROUNDED
-        AppAppearanceConfig(themeMode = mode, colorPreset = preset, iconStyle = icon)
+        val widgetColor = prefs[Keys.WIDGET_BG_COLOR]?.let { name ->
+            runCatching { WidgetBgColor.valueOf(name) }.getOrNull()
+        } ?: WidgetBgColor.DARK_GLASS
+        val widgetOpacity = (prefs[Keys.WIDGET_OPACITY] ?: 55L).toInt().coerceIn(0, 100)
+        AppAppearanceConfig(
+            themeMode = mode,
+            colorPreset = preset,
+            iconStyle = icon,
+            widgetBgColor = widgetColor,
+            widgetOpacityPercent = widgetOpacity
+        )
     }
 
     suspend fun startShift(
@@ -133,6 +146,14 @@ class UserPreferencesRepository(context: Context) {
 
     suspend fun setIconStyle(style: AppIconStyle) {
         dataStore.edit { prefs -> prefs[Keys.ICON_STYLE] = style.name }
+    }
+
+    suspend fun setWidgetBgColor(color: WidgetBgColor) {
+        dataStore.edit { prefs -> prefs[Keys.WIDGET_BG_COLOR] = color.name }
+    }
+
+    suspend fun setWidgetOpacityPercent(percent: Int) {
+        dataStore.edit { prefs -> prefs[Keys.WIDGET_OPACITY] = percent.coerceIn(0, 100).toLong() }
     }
 
     suspend fun getLockscreenSnapshotOnce(): Pair<Boolean, ActiveShiftState?> {
