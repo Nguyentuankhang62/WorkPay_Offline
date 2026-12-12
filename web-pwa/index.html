@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi" data-theme="light" data-accent="emerald">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a6b4c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="WorkPay Offline" />
+  <title>WorkPay Offline</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <h1 class="top-bar-title">
+        <span>WorkPay Offline</span>
+        <span class="offline-badge">100% Offline</span>
+      </h1>
+      <button id="btn-quick-add" class="btn btn-primary btn-sm" type="button">+ Thêm ca</button>
+    </header>
+
+    <main id="main-content" class="main-content"></main>
+
+    <nav class="bottom-nav" aria-label="Điều hướng chính">
+      <button class="nav-item active" data-tab="today" type="button">
+        <span class="nav-icon" data-icon="today"></span>
+        <span>Hôm nay</span>
+      </button>
+      <button class="nav-item" data-tab="schedule" type="button">
+        <span class="nav-icon" data-icon="schedule"></span>
+        <span>Xếp lịch</span>
+      </button>
+      <button class="nav-item" data-tab="payroll" type="button">
+        <span class="nav-icon" data-icon="payroll"></span>
+        <span>Bảng lương</span>
+      </button>
+      <button class="nav-item" data-tab="jobs" type="button">
+        <span class="nav-icon" data-icon="jobs"></span>
+        <span>Công việc</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
