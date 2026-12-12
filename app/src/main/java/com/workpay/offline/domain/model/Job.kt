@@ -1,9 +1,9 @@
 package com.workpay.offline.domain.model
 
 /**
- * Mô hình công việc hoặc lịch bận cá nhân.
- * Khi isPaid = false (ví dụ: Lịch học, Đi chơi), mục này chỉ dùng để chống trùng lịch trên Tab Xếp lịch
- * và tự động ẩn khỏi Tab Bấm công cũng như Tab Bảng lương.
+ * Mô hình công việc hoặc lịch học & cá nhân.
+ * - Khi isPaid = false (Lịch học & cá nhân): chỉ hiển thị trên Xếp lịch & Hôm nay để chống trùng giờ.
+ * - allowanceAmount > 0L: tự động điền tiền phụ cấp ca khi giờ bắt đầu nằm trong khung [allowanceStartMinute, allowanceEndMinute).
  */
 data class Job(
     val id: Long = 0L,
@@ -11,5 +11,8 @@ data class Job(
     val hourlyRate: Long,
     val colorHex: String,
     val isPaid: Boolean = true,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val allowanceAmount: Long = 0L,
+    val allowanceStartMinute: Int = 300, // Mặc định 05:00
+    val allowanceEndMinute: Int = 720    // Mặc định 12:00
 )

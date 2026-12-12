@@ -23,7 +23,7 @@ data class BackupPayload(
  */
 object BackupSerializer {
 
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
 
     fun serialize(payload: BackupPayload): String {
         val root = JSONObject()
@@ -40,6 +40,9 @@ object BackupSerializer {
                     put("colorHex", job.colorHex)
                     put("isPaid", job.isPaid)
                     put("isActive", job.isActive)
+                    put("allowanceAmount", job.allowanceAmount)
+                    put("allowanceStartMinute", job.allowanceStartMinute)
+                    put("allowanceEndMinute", job.allowanceEndMinute)
                 }
             )
         }
@@ -89,7 +92,7 @@ object BackupSerializer {
         }
 
         val version = root.optInt("schemaVersion", -1)
-        require(version == CURRENT_SCHEMA_VERSION) {
+        require(version == 1 || version == CURRENT_SCHEMA_VERSION) {
             "Phiên bản file sao lưu không tương thích (schemaVersion=$version)."
         }
         val exportedAt = root.optLong("exportedAtEpochMillis", 0L)
@@ -109,14 +112,21 @@ object BackupSerializer {
             val rate = if (isPaid) obj.getLong("hourlyRate") else 0L
             require(rate >= 0L) { "Mức lương giờ không được âm (id=$id)." }
 
+            val allowanceAmount = if (isPaid) obj.optLong("allowanceAmount", 0L).coerceAtLeast(0L) else 0L
+            val allowanceStart = obj.optInt("allowanceStartMinute", 300).coerceIn(0, 1439)
+            val allowanceEnd = obj.optInt("allowanceEndMinute", 720).coerceIn(0, 1440)
+
             jobs.add(
                 Job(
                     id = id,
                     name = name,
                     hourlyRate = rate,
-                    colorHex = obj.optString("colorHex", "#0B6E4F"),
+                    colorHex = obj.optString("colorHex", "#0A6B4C"),
                     isPaid = isPaid,
-                    isActive = obj.optBoolean("isActive", true)
+                    isActive = obj.optBoolean("isActive", true),
+                    allowanceAmount = allowanceAmount,
+                    allowanceStartMinute = allowanceStart,
+                    allowanceEndMinute = allowanceEnd
                 )
             )
         }
