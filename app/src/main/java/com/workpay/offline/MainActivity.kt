@@ -3,7 +3,10 @@ package com.workpay.offline
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.ui.navigation.WorkPayApp
 import com.workpay.offline.ui.theme.WorkPayTheme
 
@@ -16,7 +19,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val appContainer = (application as WorkPayApplication).container
         setContent {
-            WorkPayTheme {
+            val appearance by appContainer.preferencesRepository.appearanceConfigFlow
+                .collectAsStateWithLifecycle(initialValue = AppAppearanceConfig())
+            WorkPayTheme(appearance = appearance) {
                 WorkPayApp(container = appContainer)
             }
         }

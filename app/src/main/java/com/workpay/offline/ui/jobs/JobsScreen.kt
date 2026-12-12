@@ -90,9 +90,9 @@ fun JobsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Danh mục & Cài đặt", style = MaterialTheme.typography.headlineMedium)
+                    Text("Danh mục và Cài đặt", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Công việc, ca mẫu và lịch học & cá nhân",
+                        "Công việc, ca mẫu và lịch học và cá nhân",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -176,7 +176,7 @@ fun JobsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Lịch học & cá nhân (${state.activePersonalItems.size})",
+                    text = "Lịch học và cá nhân (${state.activePersonalItems.size})",
                     style = MaterialTheme.typography.titleLarge
                 )
                 TextButton(
@@ -374,7 +374,7 @@ private fun JobItemCard(
                     )
                     Text(
                         text = when {
-                            !job.isPaid -> "Lịch học & cá nhân"
+                            !job.isPaid -> "Lịch học và cá nhân"
                             else -> "${Formatters.formatVnd(job.hourlyRate)} / giờ"
                         } + if (!job.isActive) " • Đã ẩn" else "",
                         style = MaterialTheme.typography.bodyMedium,
@@ -525,7 +525,7 @@ private fun JobEditDialog(
                     FilterChip(
                         selected = !isPaid,
                         onClick = { isPaid = false },
-                        label = { Text("Lịch học & cá nhân", maxLines = 1) }
+                        label = { Text("Lịch học và cá nhân", maxLines = 1) }
                     )
                 }
 

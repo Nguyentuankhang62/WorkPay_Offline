@@ -278,6 +278,50 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
                         )
                     }
+
+                    // Thống kê số ca theo Ca mẫu vs Ca khác tự điền + Tổng lương dự kiến nếu làm đủ lịch
+                    Surface(
+                        shape = WorkPayShapes.chip,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Theo ca mẫu: ${state.report.totalTemplateMatches} ca",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Text(
+                                    text = "Ca tự điền: ${state.report.totalCustomShifts} ca",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Dự kiến cả tháng (${state.report.totalPlannedShifts} ca xếp):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                                )
+                                Text(
+                                    text = Formatters.formatVnd(state.report.totalProjectedIncome),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -447,9 +491,27 @@ private fun JobPayrollCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-            PayrollMetricRow("Lương cơ bản & hệ số OT", Formatters.formatVnd(summary.baseAndOtPay))
-            PayrollMetricRow("Phụ cấp ca & Thưởng/Tip", Formatters.formatVnd(summary.totalShiftBonus))
+            PayrollMetricRow("Lương cơ bản và hệ số OT", Formatters.formatVnd(summary.baseAndOtPay))
+            PayrollMetricRow("Phụ cấp ca và Thưởng/Tip", Formatters.formatVnd(summary.totalShiftBonus))
             PayrollMetricRow("Thưởng / Khấu trừ tháng", Formatters.formatVnd(summary.totalAdjustments))
+            PayrollMetricRow(
+                "Phân loại ca đã chốt",
+                "${summary.templateMatchCount} theo mẫu • ${summary.customShiftCount} tự điền"
+            )
+            if (summary.templateCountsByName.isNotEmpty()) {
+                val detail = summary.templateCountsByName.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (summary.plannedShiftCount > 0) {
+                PayrollMetricRow(
+                    "Dự kiến nếu làm đủ (+${summary.plannedShiftCount} ca xếp)",
+                    Formatters.formatVnd(summary.projectedTotalPay)
+                )
+            }
 
             if (summary.adjustments.isNotEmpty()) {
                 Column(
@@ -550,7 +612,7 @@ private fun MonthlyAdjustmentDialog(
                     FilterChip(
                         selected = !isDeduction,
                         onClick = { isDeduction = false },
-                        label = { Text("+ Thưởng / Phụ cấp", maxLines = 1) }
+                        label = { Text("+ Thưởng và Phụ cấp", maxLines = 1) }
                     )
                     FilterChip(
                         selected = isDeduction,

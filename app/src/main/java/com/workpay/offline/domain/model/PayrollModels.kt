@@ -11,6 +11,9 @@ data class ShiftConflict(
 
 /**
  * Tổng kết lương tháng của một công việc cụ thể.
+ * - netPay: Thực nhận từ các ca ĐÃ CHỐT (COMPLETED) và thưởng/khấu trừ tháng.
+ * - projectedTotalPay: Lương dự kiến nếu làm đủ cả các ca PLANNED đã đăng ký trong tháng.
+ * - templateMatchCount / customShiftCount: Số ca đã làm khớp với Ca mẫu vs Ca khác tự điền.
  */
 data class JobPayrollSummary(
     val job: Job,
@@ -20,7 +23,13 @@ data class JobPayrollSummary(
     val totalShiftBonus: Long,
     val adjustments: List<MonthlyAdjustment>,
     val totalAdjustments: Long,
-    val netPay: Long
+    val netPay: Long,
+    val plannedShiftCount: Int = 0,
+    val projectedShiftPay: Long = 0L,
+    val projectedTotalPay: Long = netPay,
+    val templateMatchCount: Int = 0,
+    val customShiftCount: Int = completedShiftCount,
+    val templateCountsByName: Map<String, Int> = emptyMap()
 )
 
 /**
@@ -31,5 +40,9 @@ data class MonthlyPayrollReport(
     val totalGrossIncome: Long,
     val totalMinutes: Int,
     val totalCompletedShifts: Int,
-    val jobSummaries: List<JobPayrollSummary>
+    val jobSummaries: List<JobPayrollSummary>,
+    val totalPlannedShifts: Int = 0,
+    val totalProjectedIncome: Long = totalGrossIncome,
+    val totalTemplateMatches: Int = 0,
+    val totalCustomShifts: Int = totalCompletedShifts
 )

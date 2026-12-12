@@ -334,9 +334,9 @@ fun ScheduleScreen(
                 },
                 initialNote = existing?.note ?: "",
                 onCheckSingleConflicts = { d, s, e, ex -> viewModel.checkSingleConflicts(d, s, e, ex) },
-                onPreviewWeeklyConflicts = if (target.mode == ShiftEditorMode.SCHEDULE_CREATE) {
-                    { anchor, days, weeks, s, e ->
-                        viewModel.previewWeeklyConflicts(anchor, days, weeks, s, e)
+                onPreviewWeeklyConflicts = if (target.mode == ShiftEditorMode.SCHEDULE_CREATE || target.mode == ShiftEditorMode.SCHEDULE_EDIT) {
+                    { anchor, days, weeks, s, e, ex ->
+                        viewModel.previewWeeklyConflicts(anchor, days, weeks, s, e, ex)
                     }
                 } else null,
                 onSaveTemplate = { tpl -> viewModel.saveShiftTemplate(tpl) },

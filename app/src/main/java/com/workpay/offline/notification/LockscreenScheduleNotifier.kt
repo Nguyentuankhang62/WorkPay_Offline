@@ -18,18 +18,17 @@ import com.workpay.offline.MainActivity
 import com.workpay.offline.R
 import com.workpay.offline.WorkPayApplication
 import com.workpay.offline.domain.logic.LockscreenScheduleFormatter
-import com.workpay.offline.domain.model.ActiveShiftState
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.widget.WorkPayTodayWidgetProvider
+import com.workpay.offline.widget.WorkPayWeekWidgetProvider
 import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Hiển thị thông báo lịch hôm nay trên màn hình khóa tương thích Samsung One UI 8.5:
- * - Dùng kênh IMPORTANCE_DEFAULT nhưng tắt hoàn toàn âm thanh & rung (setSound(null, null), enableVibration(false))
- *   để Samsung One UI không xếp vào nhóm thông báo thu nhỏ bị ẩn khỏi màn hình khóa.
- * - Đồng bộ cập nhật cả AppWidget ngoài màn hình chính.
+ * Hiển thị:
+ * 1) Thông báo trên thanh thông báo: Lịch Hôm nay và Ngày mai (ẩn tiền lương).
+ * 2) Widget trong suốt ngoài màn hình chính và màn hình khóa: Khung 1 tuần (T.2..CN) + thẻ Hôm nay.
  */
 object LockscreenScheduleNotifier {
 
@@ -74,20 +73,27 @@ object LockscreenScheduleNotifier {
         context: Context,
         enabled: Boolean,
         todayDate: String,
-        todayShifts: List<Shift>,
-        jobsById: Map<Long, Job>,
-        activeShift: ActiveShiftState? = null
+        shiftsInWindow: List<Shift>,
+        jobsById: Map<Long, Job>
     ) {
         val appContext = context.applicationContext
-        val content = LockscreenScheduleFormatter.formatTodaySchedule(
-            todayDate = todayDate.ifBlank { LocalDate.now().toString() },
-            todayShifts = todayShifts,
-            jobsById = jobsById,
-            activeShift = activeShift
+        val todayLocal = runCatching { LocalDate.parse(todayDate) }.getOrElse { LocalDate.now() }
+
+        val todayOnlyShifts = shiftsInWindow.filter { it.date == todayLocal.toString() }
+        val todayWidgetContent = LockscreenScheduleFormatter.formatTodaySchedule(
+            todayDate = todayLocal.toString(),
+            todayShifts = todayOnlyShifts,
+            jobsById = jobsById
+        )
+        val weekColumns = LockscreenScheduleFormatter.formatWeekColumns(
+            anchorDate = todayLocal,
+            shifts = shiftsInWindow,
+            jobsById = jobsById
         )
 
-        // Luôn đồng bộ Widget màn hình chính/khóa (0% pin ngầm)
-        WorkPayTodayWidgetProvider.pushWidgetContent(appContext, content)
+        // Luôn cập nhật cả Widget Hôm nay và Widget Khung 1 tuần trong suốt đè lên ảnh nền
+        WorkPayTodayWidgetProvider.pushWidgetContent(appContext, todayWidgetContent)
+        WorkPayWeekWidgetProvider.pushWeekWidget(appContext, weekColumns)
 
         if (!enabled || !canPostNotificationsNow(appContext)) {
             NotificationManagerCompat.from(appContext).cancel(NOTIFICATION_ID)
@@ -96,6 +102,12 @@ object LockscreenScheduleNotifier {
         }
 
         ensureOneUiVisibleSilentChannel(appContext)
+
+        val notifContent = LockscreenScheduleFormatter.formatTodayAndTomorrow(
+            today = todayLocal,
+            shifts = shiftsInWindow,
+            jobsById = jobsById
+        )
 
         val openAppIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -107,29 +119,25 @@ object LockscreenScheduleNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val bigText = if (content.expandedLines.isEmpty()) {
-            content.collapsedText
+        val bigText = if (notifContent.expandedLines.isEmpty()) {
+            notifContent.collapsedText
         } else {
-            content.expandedLines.joinToString("\n")
+            notifContent.expandedLines.joinToString("\n")
         }
 
-        val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(content.title)
-        if (content.expandedLines.isEmpty()) {
-            inboxStyle.addLine(content.collapsedText)
-        } else {
-            content.expandedLines.take(6).forEach { inboxStyle.addLine(it) }
-        }
+        val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(notifContent.title)
+        notifContent.expandedLines.take(8).forEach { inboxStyle.addLine(it) }
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_schedule)
-            .setContentTitle(content.title)
-            .setContentText(content.collapsedText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText).setBigContentTitle(content.title))
+            .setContentTitle(notifContent.title)
+            .setContentText(notifContent.collapsedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText).setBigContentTitle(notifContent.title))
             .setPublicVersion(
                 NotificationCompat.Builder(appContext, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_schedule)
-                    .setContentTitle(content.title)
-                    .setContentText(content.collapsedText)
+                    .setContentTitle(notifContent.title)
+                    .setContentText(notifContent.collapsedText)
                     .setStyle(inboxStyle)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .build()
@@ -154,16 +162,20 @@ object LockscreenScheduleNotifier {
         val app = context.applicationContext as? WorkPayApplication ?: return
         val container = app.container
         val (enabled, _) = container.preferencesRepository.getLockscreenSnapshotOnce()
-        val today = LocalDate.now().toString()
+        val today = LocalDate.now()
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val sunday = monday.plusDays(6)
+        val rangeStart = minOf(monday, today).toString()
+        val rangeEnd = maxOf(sunday, today.plusDays(1)).toString()
+
         val jobsById = container.repository.getAllJobsOnce().associateBy { it.id }
-        val todayShifts = container.repository.getShiftsInRangeOnce(today, today)
+        val shifts = container.repository.getShiftsInRangeOnce(rangeStart, rangeEnd)
         renderOrCancel(
             context = app,
             enabled = enabled,
-            todayDate = today,
-            todayShifts = todayShifts,
-            jobsById = jobsById,
-            activeShift = null
+            todayDate = today.toString(),
+            shiftsInWindow = shifts,
+            jobsById = jobsById
         )
     }
 
@@ -174,10 +186,10 @@ object LockscreenScheduleNotifier {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Ghim lịch làm & học hôm nay",
+            "Ghim lịch hôm nay và ngày mai",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Hiện thẻ lịch hôm nay trên màn hình khóa (tắt âm & tắt rung, ẩn tiền lương)"
+            description = "Hiện lịch hôm nay và ngày mai trên thanh thông báo (tắt âm và tắt rung, ẩn tiền lương)"
             enableVibration(false)
             setSound(null, null)
             setShowBadge(false)

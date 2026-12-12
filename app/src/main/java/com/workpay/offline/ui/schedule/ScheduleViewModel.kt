@@ -157,7 +157,8 @@ class ScheduleViewModel(
         days: Set<DayOfWeek>,
         weeks: Int,
         startMinute: Int,
-        endMinute: Int
+        endMinute: Int,
+        excludeShiftId: Long? = null
     ): WeeklyConflictPreview {
         val anchor = runCatching { LocalDate.parse(anchorDateStr) }.getOrNull()
             ?: return WeeklyConflictPreview(0, emptyList(), emptyList())
@@ -181,7 +182,8 @@ class ScheduleViewModel(
                 newStartMinute = startMinute,
                 newEndMinute = endMinute,
                 nearbyShifts = existingInWindow,
-                jobsById = jobsById
+                jobsById = jobsById,
+                excludeShiftId = if (dStr == anchorDateStr) excludeShiftId else null
             )
             if (found.isEmpty()) {
                 validDates.add(dStr)
@@ -202,7 +204,6 @@ class ScheduleViewModel(
             val job = uiState.value.allJobsById[submission.jobId] ?: return@launch
             val existing = uiState.value.sheetTarget?.existingShift
 
-            // Bảo toàn snapshot lương nếu đang sửa một ca COMPLETED cũ; các ca mới / chốt ca mới lấy đơn giá hiện tại
             val rateSnapshot = when {
                 !job.isPaid -> 0L
                 existing != null && existing.status == ShiftStatus.COMPLETED && existing.jobId == job.id -> {
@@ -211,26 +212,32 @@ class ScheduleViewModel(
                 else -> job.hourlyRate
             }
 
-            if (submission.repeatWeekly && submission.shiftId == 0L) {
+            if (submission.repeatWeekly) {
+                val excludeId = submission.shiftId.takeIf { it > 0L }
                 val preview = previewWeeklyConflicts(
                     anchorDateStr = submission.date,
                     days = submission.repeatDays,
                     weeks = submission.repeatWeeks,
                     startMinute = submission.startMinuteOfDay,
-                    endMinute = submission.endMinuteOfDay
+                    endMinute = submission.endMinuteOfDay,
+                    excludeShiftId = excludeId
                 )
-                val targetDates = if (submission.skipConflictingRepeatDays) {
-                    preview.validDates
-                } else if (preview.conflicts.isEmpty()) {
+                val targetDates = if (submission.skipConflictingRepeatDays || preview.conflicts.isEmpty()) {
                     preview.validDates
                 } else {
                     emptyList()
                 }
 
                 if (targetDates.isNotEmpty()) {
-                    val batch = targetDates.map { dateStr ->
+                    // Nếu đang chỉnh sửa một lịch sẵn có -> cập nhật chính lịch đó nếu ngày gốc hợp lệ, các tuần sau tạo mới
+                    val toSave = targetDates.map { dateStr ->
+                        val reuseExistingId = if (submission.shiftId > 0L && dateStr == submission.date) {
+                            submission.shiftId
+                        } else {
+                            0L
+                        }
                         Shift(
-                            id = 0L,
+                            id = reuseExistingId,
                             jobId = job.id,
                             date = dateStr,
                             startMinuteOfDay = submission.startMinuteOfDay,
@@ -242,8 +249,13 @@ class ScheduleViewModel(
                             note = submission.note
                         )
                     }
-                    repository.saveShiftsBatch(batch)
-                    bannerFlow.value = "Đã tạo ${batch.size} buổi lịch lặp hàng tuần cho ${job.name}."
+                    val updates = toSave.filter { it.id > 0L }
+                    val inserts = toSave.filter { it.id == 0L }
+                    updates.forEach { repository.saveShift(it) }
+                    if (inserts.isNotEmpty()) {
+                        repository.saveShiftsBatch(inserts)
+                    }
+                    bannerFlow.value = "Đã lưu và lặp ${toSave.size} buổi lịch cho ${job.name}."
                     selectDate(LocalDate.parse(targetDates.first()))
                 }
             } else {

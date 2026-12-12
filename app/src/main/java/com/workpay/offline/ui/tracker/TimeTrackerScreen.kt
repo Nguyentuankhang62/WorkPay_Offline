@@ -302,7 +302,7 @@ fun TimeTrackerScreen(
                             ) {
                                 Icon(WorkPayIcons.Plus, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Tạo Công việc & Lịch học")
+                                Text("Tạo Công việc và Lịch học")
                             }
                         }
                     }

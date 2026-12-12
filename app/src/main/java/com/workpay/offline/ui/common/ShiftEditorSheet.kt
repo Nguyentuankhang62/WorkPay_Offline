@@ -119,7 +119,7 @@ fun ShiftEditorSheet(
     initialStatus: ShiftStatus = ShiftStatus.COMPLETED,
     initialNote: String = "",
     onCheckSingleConflicts: suspend (date: String, startMin: Int, endMin: Int, excludeId: Long?) -> List<ShiftConflict>,
-    onPreviewWeeklyConflicts: (suspend (anchorDate: String, days: Set<DayOfWeek>, weeks: Int, startMin: Int, endMin: Int) -> WeeklyConflictPreview)? = null,
+    onPreviewWeeklyConflicts: (suspend (anchorDate: String, days: Set<DayOfWeek>, weeks: Int, startMin: Int, endMin: Int, excludeId: Long?) -> WeeklyConflictPreview)? = null,
     onSaveTemplate: ((ShiftTemplate) -> Unit)? = null,
     onDeleteTemplate: ((Long) -> Unit)? = null,
     onSubmit: (ShiftEditorSubmission) -> Unit,
@@ -224,18 +224,19 @@ fun ShiftEditorSheet(
         }
         isCheckingConflicts = true
         try {
-            if (repeatWeekly && mode == ShiftEditorMode.SCHEDULE_CREATE && onPreviewWeeklyConflicts != null) {
+            val excludeId = initialShiftId.takeIf { it > 0L }
+            if (repeatWeekly && (mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) && onPreviewWeeklyConflicts != null) {
                 singleConflicts = emptyList()
                 weeklyPreview = onPreviewWeeklyConflicts(
                     dateStr,
                     selectedDays,
                     repeatWeeks,
                     startMinute,
-                    effectiveEndMinute
+                    effectiveEndMinute,
+                    excludeId
                 )
             } else {
                 weeklyPreview = null
-                val excludeId = initialShiftId.takeIf { it > 0L }
                 singleConflicts = onCheckSingleConflicts(dateStr, startMinute, effectiveEndMinute, excludeId)
             }
         } finally {
@@ -565,8 +566,8 @@ fun ShiftEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 6. Lặp lại hàng tuần (Tab Xếp lịch)
-            if (mode == ShiftEditorMode.SCHEDULE_CREATE && onPreviewWeeklyConflicts != null) {
+            // 6. Lặp lại hàng tuần (hỗ trợ cả khi tạo mới và khi chỉnh sửa lịch sẵn có sang các tuần sau)
+            if ((mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) && onPreviewWeeklyConflicts != null) {
                 Surface(
                     shape = WorkPayShapes.card,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -582,7 +583,11 @@ fun ShiftEditorSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Lặp lại hàng tuần", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (mode == ShiftEditorMode.SCHEDULE_EDIT) "Lặp lại cho những tuần sau"
+                                else "Lặp lại hàng tuần",
+                                style = MaterialTheme.typography.titleMedium
+                            )
                             Switch(
                                 checked = repeatWeekly,
                                 onCheckedChange = { repeatWeekly = it }
