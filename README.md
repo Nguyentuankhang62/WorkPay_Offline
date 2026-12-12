@@ -131,3 +131,9 @@ node --test web-pwa/logic.test.mjs
 python -m http.server 8080 --directory web-pwa
 ```
 Sau khi mở `http://localhost:8080` trên trình duyệt, bạn có thể dùng ngay hoặc chọn **Thêm vào màn hình chính / Cài đặt ứng dụng** để sử dụng như ứng dụng độc lập.
+
+### Dùng trên iPhone qua HTTPS (GitHub Pages)
+Kho mã nguồn đã kèm sẵn workflow [.github/workflows/deploy-pwa.yml](.github/workflows/deploy-pwa.yml) để tự động xuất bản thư mục `web-pwa/` lên GitHub Pages.
+1. Trên GitHub, vào **Settings -> Pages** của repository và chọn **Source: GitHub Actions**.
+2. Mở địa chỉ `https://nguyentuankhang62.github.io/WorkPay_Offline/` bằng trình duyệt **Safari** trên iPhone.
+3. Bấm **Chia sẻ (Share)** -> **Thêm vào MH chính (Add to Home Screen)** -> **Thêm** để cài đặt và dùng hoàn toàn offline.
