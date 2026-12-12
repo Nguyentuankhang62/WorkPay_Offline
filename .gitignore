@@ -10,8 +10,9 @@ local.properties
 .DS_Store
 Thumbs.db
 
-# Superpowers execution scratchpad
+# Superpowers & local docs
 .superpowers/
+docs/
 
 # Keystores & unsigned temporary artifacts
 *.jks

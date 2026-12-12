@@ -1,23 +1,39 @@
 # WorkPay Offline
 
-Ứng dụng Android cá nhân **100% Offline** quản lý lịch làm việc, lịch học cá nhân, chấm công một tay (**0% hao pin chạy ngầm** bằng cơ chế *Timestamp Diffing*) và tính lương đa công việc bằng **Kotlin** & **Jetpack Compose Material 3**.
+Ứng dụng Android quản lý lịch làm việc cho nhiều công việc cùng lúc, lịch học, lịch cá nhân và tính lương tự động ngay trên điện thoại bằng Kotlin và Jetpack Compose.
 
-## Tiêu chuẩn Phần cứng, Hiệu năng & Bảo mật đã kiểm chứng
-- **100% Offline & 0% Quyền mạng:** `AndroidManifest.xml` cuối cùng hoàn toàn không có `INTERNET` hay `ACCESS_NETWORK_STATE` (kèm chốt chặn `tools:node="remove"`), không gọi API ngoài, không dùng Firebase/SDK tracking.
-- **0% Hao pin chạy ngầm:** Chấm công qua `Preferences DataStore` bằng đối chiếu mốc thời gian (`System.currentTimeMillis() - startEpochMillis`), vòng lặp đồng hồ UI tự đóng băng khi tắt màn hình (`Lifecycle.State.STARTED`), không dùng `ForegroundService` hay `WakeLock`.
-- **Kích thước Release APK siêu nhẹ:** **~2.15 MB** (dưới ngưỡng 10 MB hơn 4 lần) nhờ bật R8/ProGuard (`isMinifyEnabled = true`, `isShrinkResources = true`), Manual DI và Vector Icons thuần.
-- **Bảo mật dữ liệu cục bộ:** Lưu trữ trong bộ nhớ riêng tư qua `Room SQLite`, khóa `BiometricPrompt` cho Tab Bảng lương, hiển thị lịch hôm nay trên màn hình khóa ẩn toàn bộ số liệu lương, và xuất/khôi phục JSON + xuất bảng công Excel CSV (có sẵn UTF-8 BOM `\uFEFF`) qua Android Storage Access Framework (SAF).
+## Tính năng chính
 
-## Lịch sử 5 Nhánh Tính năng (`git log --graph --oneline`)
-1. `feat/core-data` — Khung dự án Gradle, Room Database, DataStore, `PayrollCalculator`, `ConflictDetector`, `TimeTrackerMath` & Unit Tests.
-2. `feat/tab-tracker-jobs` — Tab 1 (Bấm công một tay, sửa giờ ra thực tế + Tip, Nhập ca bù) & Tab 4 (Quản lý đa công việc tính lương và lịch học/cá nhân không lương).
-3. `feat/tab-schedule` — Tab 2 (Xếp lịch thông minh tuần/tháng, thẻ `PLANNED` nét đứt + *"Chốt ca này"*, thẻ `COMPLETED` nền đậm, lặp hàng tuần & chống trùng lịch).
-4. `feat/tab-payroll-backup` — Tab 3 (Bảng lương chu kỳ tháng tự động, thưởng/khấu trừ tháng, khóa `BiometricPrompt`) & Sao lưu JSON / Xuất CSV qua SAF.
-5. `feat/lockscreen-schedule` — Tiện ích hiển thị tĩnh lịch làm & học hôm nay trên màn hình khóa (`VISIBILITY_PUBLIC`, 0% pin ngầm, ẩn số liệu lương).
+- Quản lý nhiều công việc với mức lương theo giờ riêng, màu nhận diện riêng và danh mục lịch học hoặc lịch cá nhân.
+- Xếp lịch theo tuần hoặc cả tháng, tự động cảnh báo khi bị trùng giờ và hỗ trợ lặp lại hàng tuần.
+- Tạo sẵn các nút ca mẫu để điền nhanh một chạm, kèm bộ chọn giờ bằng lướt bánh xe, nhập số trực tiếp hoặc chọn mốc nhanh.
+- Tự động tính lương theo chu kỳ tháng, hỗ trợ hệ số tăng ca, thưởng nóng/tip, phụ cấp theo khung giờ ca và các khoản thưởng hoặc khấu trừ cuối tháng.
+- Hỗ trợ hiển thị lịch trên widget ngoài màn hình và thanh thông báo.
+- Tùy biến giao diện sáng tối, màu chủ đạo và phong cách biểu tượng.
+- Xuất và khôi phục dữ liệu qua file JSON, xuất bảng công ra file CSV để mở trên Excel.
 
-## Lệnh Kiểm thử & Đóng gói APK
+## Hướng dẫn cài đặt
+
+### Yêu cầu
+- Thiết bị Android 8.0 (API 26) trở lên.
+- Nếu tự build từ mã nguồn: JDK 17 trở lên (khuyên dùng JDK 21) và Android SDK (API 36).
+
+### Cách 1: cài đặt từ file APK
+1. Lấy file APK từ mục Releases hoặc tự build theo cách 2.
+2. Mở file `.apk` trên điện thoại Android và cho phép cài đặt nếu hệ thống hỏi.
+3. Mở ứng dụng và sử dụng trực tiếp.
+
+### Cách 2: tự build từ mã nguồn
 ```powershell
+# Chạy unit test
 .\gradlew.bat testDebugUnitTest
+
+# Đóng gói file APK release
 .\gradlew.bat assembleRelease
 ```
-File APK Release sau khi rút gọn R8 nằm tại `app/build/outputs/apk/release/app-release.apk`.
+File APK sau khi build nằm tại `app/build/outputs/apk/release/app-release.apk`.
+
+Cài trực tiếp lên điện thoại đang bật USB Debugging:
+```powershell
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
