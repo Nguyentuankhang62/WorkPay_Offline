@@ -7,21 +7,21 @@ import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.backup.CsvExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
-import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.model.Job
+import com.workpay.offline.domain.model.ShiftTemplate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
 data class JobsUiState(
     val activePaidJobs: List<Job> = emptyList(),
-    val activeUnpaidBlocks: List<Job> = emptyList(),
+    val activePersonalItems: List<Job> = emptyList(),
     val inactiveJobs: List<Job> = emptyList(),
+    val templatesByJobId: Map<Long, List<ShiftTemplate>> = emptyMap(),
     val biometricEnabled: Boolean = false,
     val lockscreenScheduleEnabled: Boolean = false,
     val pendingRestorePayload: BackupPayload? = null,
@@ -29,8 +29,8 @@ data class JobsUiState(
 )
 
 /**
- * ViewModel cho Tab 4: Quản lý không giới hạn Công việc tính lương, Lịch học/cá nhân không lương,
- * cài đặt khóa sinh trắc học, lịch màn hình khóa và sao lưu/khôi phục JSON & CSV qua SAF.
+ * ViewModel cho Tab 4: Quản lý Công việc (kèm phụ cấp ca tự động & Ca mẫu), Lịch học & cá nhân,
+ * khóa sinh trắc học, lịch màn hình khóa và sao lưu JSON/CSV qua SAF.
  */
 class JobsViewModel(
     private val repository: WorkPayRepository,
@@ -42,15 +42,16 @@ class JobsViewModel(
 
     val uiState: StateFlow<JobsUiState> = combine(
         repository.observeAllJobs(),
+        repository.observeAllTemplates(),
         prefs.biometricPayrollEnabledFlow,
         prefs.lockscreenScheduleEnabledFlow,
-        pendingRestoreFlow,
-        statusMessageFlow
-    ) { allJobs, biometricEnabled, lockscreenEnabled, pendingRestore, message ->
+        combine(pendingRestoreFlow, statusMessageFlow) { a, b -> a to b }
+    ) { allJobs, templates, biometricEnabled, lockscreenEnabled, (pendingRestore, message) ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
-            activeUnpaidBlocks = allJobs.filter { it.isActive && !it.isPaid },
+            activePersonalItems = allJobs.filter { it.isActive && !it.isPaid },
             inactiveJobs = allJobs.filter { !it.isActive },
+            templatesByJobId = templates.groupBy { it.jobId },
             biometricEnabled = biometricEnabled,
             lockscreenScheduleEnabled = lockscreenEnabled,
             pendingRestorePayload = pendingRestore,
@@ -68,6 +69,9 @@ class JobsViewModel(
         hourlyRate: Long,
         colorHex: String,
         isPaid: Boolean,
+        allowanceAmount: Long = 0L,
+        allowanceStartMinute: Int = 300,
+        allowanceEndMinute: Int = 720,
         isActive: Boolean = true
     ) {
         val trimmed = name.trim()
@@ -80,10 +84,26 @@ class JobsViewModel(
                     hourlyRate = if (isPaid) hourlyRate.coerceAtLeast(0L) else 0L,
                     colorHex = colorHex,
                     isPaid = isPaid,
-                    isActive = isActive
+                    isActive = isActive,
+                    allowanceAmount = if (isPaid) allowanceAmount.coerceAtLeast(0L) else 0L,
+                    allowanceStartMinute = allowanceStartMinute,
+                    allowanceEndMinute = allowanceEndMinute
                 )
             )
             statusMessageFlow.value = if (id == 0L) "Đã thêm \"$trimmed\"" else "Đã cập nhật \"$trimmed\""
+        }
+    }
+
+    fun saveShiftTemplate(template: ShiftTemplate) {
+        viewModelScope.launch {
+            repository.saveShiftTemplate(template)
+            statusMessageFlow.value = "Đã lưu ca mẫu \"${template.name}\""
+        }
+    }
+
+    fun deleteShiftTemplate(templateId: Long) {
+        viewModelScope.launch {
+            repository.deleteShiftTemplate(templateId)
         }
     }
 
@@ -92,25 +112,20 @@ class JobsViewModel(
             val nextActive = !job.isActive
             repository.setJobActive(job.id, nextActive)
             statusMessageFlow.value = if (nextActive) {
-                "Đã kích hoạt lại \"${job.name}\""
+                "Đã mở lại \"${job.name}\""
             } else {
-                "Đã tạm ẩn \"${job.name}\" (vẫn giữ nguyên lịch sử lương)"
+                "Đã tạm ẩn \"${job.name}\" (giữ nguyên lịch sử lương)"
             }
         }
     }
 
     fun tryDeleteJob(job: Job) {
         viewModelScope.launch {
-            val activeShift = prefs.activeShiftFlow.first()
-            if (!SafeguardRules.canHardDeleteJob(job.id, 0, 0, activeShift)) {
-                statusMessageFlow.value = "Không thể xóa \"${job.name}\" khi đang bấm giờ làm việc cho mục này!"
-                return@launch
-            }
             val deleted = repository.deleteJobIfUnused(job.id)
             statusMessageFlow.value = if (deleted) {
                 "Đã xóa \"${job.name}\""
             } else {
-                "\"${job.name}\" đã có dữ liệu ca/lương nên không thể xóa hẳn — hãy dùng nút Ẩn để bảo toàn lịch sử."
+                "\"${job.name}\" đã có ca lưu nên không xóa hẳn — hãy bấm Ẩn để giữ lịch sử lương."
             }
         }
     }
@@ -130,34 +145,22 @@ class JobsViewModel(
         viewModelScope.launch {
             prefs.setLockscreenScheduleEnabled(enabled)
             statusMessageFlow.value = if (enabled) {
-                "Đã bật hiển thị lịch hôm nay trên màn hình khóa (ẩn số liệu lương)."
+                "Đã bật ghim lịch hôm nay lên màn hình khóa."
             } else {
-                "Đã tắt hiển thị lịch trên màn hình khóa."
+                "Đã tắt lịch trên màn hình khóa."
             }
         }
     }
 
     suspend fun buildBackupJson(): String {
-        val (jobs, shifts, adjustments) = repository.exportAllSnapshot()
-        return BackupSerializer.serialize(
-            BackupPayload(
-                schemaVersion = BackupSerializer.CURRENT_SCHEMA_VERSION,
-                exportedAtEpochMillis = System.currentTimeMillis(),
-                jobs = jobs,
-                shifts = shifts,
-                monthlyAdjustments = adjustments
-            )
-        )
+        val payload = repository.exportBackupPayload()
+        return BackupSerializer.serialize(payload)
     }
 
     fun parseAndStageRestoreJson(rawJson: String) {
         runCatching { BackupSerializer.deserialize(rawJson) }
-            .onSuccess { payload ->
-                pendingRestoreFlow.value = payload
-            }
-            .onFailure { err ->
-                statusMessageFlow.value = "File sao lưu không hợp lệ: ${err.message}"
-            }
+            .onSuccess { payload -> pendingRestoreFlow.value = payload }
+            .onFailure { err -> statusMessageFlow.value = "File sao lưu không hợp lệ: ${err.message}" }
     }
 
     fun cancelPendingRestore() {
@@ -169,11 +172,7 @@ class JobsViewModel(
         viewModelScope.launch {
             runCatching {
                 prefs.clearActiveShift()
-                repository.restoreAllSnapshot(
-                    jobs = payload.jobs,
-                    shifts = payload.shifts,
-                    adjustments = payload.monthlyAdjustments
-                )
+                repository.restoreBackupPayload(payload)
             }.onSuccess {
                 pendingRestoreFlow.value = null
                 statusMessageFlow.value = "Khôi phục thành công ${payload.jobs.size} mục và ${payload.shifts.size} ca!"

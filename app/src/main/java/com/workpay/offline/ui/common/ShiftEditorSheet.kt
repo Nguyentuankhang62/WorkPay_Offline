@@ -1,7 +1,6 @@
 package com.workpay.offline.ui.common
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,9 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,12 +55,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.workpay.offline.domain.logic.PayrollCalculator
 import com.workpay.offline.domain.logic.SafeguardRules
+import com.workpay.offline.domain.logic.ShiftAllowanceMatcher
 import com.workpay.offline.domain.logic.TimeTrackerMath
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftConflict
 import com.workpay.offline.domain.model.ShiftStatus
-import com.workpay.offline.ui.theme.WarningOrange
-import com.workpay.offline.ui.theme.WarningOrangeContainer
+import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.ui.theme.WorkPayBorders
+import com.workpay.offline.ui.theme.WorkPayShapes
+import com.workpay.offline.ui.theme.WorkPaySpacing
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -72,9 +75,6 @@ enum class ShiftEditorMode {
     SCHEDULE_EDIT
 }
 
-/**
- * Dữ liệu đầu ra từ BottomSheet chỉnh sửa / xác nhận ca làm việc.
- */
 data class ShiftEditorSubmission(
     val shiftId: Long,
     val jobId: Long,
@@ -91,30 +91,24 @@ data class ShiftEditorSubmission(
     val skipConflictingRepeatDays: Boolean = false
 )
 
-/**
- * Kết quả kiểm tra trùng lịch cho chế độ lặp hàng tuần.
- */
 data class WeeklyConflictPreview(
     val totalGeneratedDates: Int,
     val validDates: List<String>,
     val conflicts: List<ShiftConflict>
 )
 
-private val QuickStartHours = listOf(6, 7, 8, 9, 12, 13, 14, 17, 18)
-private val QuickEndHours = listOf(10, 11, 12, 16, 17, 18, 20, 21, 22)
-
 /**
- * BottomSheet đa năng dùng chung cho:
- * 1) Xác nhận kết thúc ca (sửa giờ ra thực tế + nhập Tip/thưởng nóng).
- * 2) Nhập ca bù trong quá khứ.
- * 3) Chốt nhanh ca dự kiến (PLANNED -> COMPLETED).
- * 4) Tạo mới / sửa ca & lịch học (hỗ trợ lặp hàng tuần + kiểm tra trùng lịch tức thì).
+ * BottomSheet chỉnh sửa / chốt công chuẩn Design System v1.1:
+ * - Tích hợp hàng nút "Ca mẫu chọn nhanh" (VD: Ca 1 / Sáng 07:00-14:00) + lưu ca mẫu 1 chạm.
+ * - Vẫn cho phép chọn hoặc thêm ca tự do ngoài khung cố định bằng bộ chọn giờ 3 trong 1 (Lướt / Nhập số / Mốc nhanh).
+ * - Tự động điền tiền phụ cấp ca theo khung giờ công việc hoặc ca mẫu.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ShiftEditorSheet(
     mode: ShiftEditorMode,
     availableJobs: List<Job>,
+    shiftTemplates: List<ShiftTemplate> = emptyList(),
     initialShiftId: Long = 0L,
     initialJobId: Long,
     initialDate: String,
@@ -124,9 +118,10 @@ fun ShiftEditorSheet(
     initialBonusAmount: Long = 0L,
     initialStatus: ShiftStatus = ShiftStatus.COMPLETED,
     initialNote: String = "",
-    exceededMaxWindowWarning: Boolean = false,
     onCheckSingleConflicts: suspend (date: String, startMin: Int, endMin: Int, excludeId: Long?) -> List<ShiftConflict>,
     onPreviewWeeklyConflicts: (suspend (anchorDate: String, days: Set<DayOfWeek>, weeks: Int, startMin: Int, endMin: Int) -> WeeklyConflictPreview)? = null,
+    onSaveTemplate: ((ShiftTemplate) -> Unit)? = null,
+    onDeleteTemplate: ((Long) -> Unit)? = null,
     onSubmit: (ShiftEditorSubmission) -> Unit,
     onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -141,6 +136,9 @@ fun ShiftEditorSheet(
         )
     }
     val selectedJob = availableJobs.firstOrNull { it.id == selectedJobId }
+    val templatesForJob = remember(shiftTemplates, selectedJobId) {
+        shiftTemplates.filter { it.jobId == selectedJobId }
+    }
 
     var dateStr by remember(initialDate) { mutableStateOf(initialDate) }
     var startMinute by remember(initialStartMinute) { mutableIntStateOf(initialStartMinute.coerceIn(0, 1439)) }
@@ -150,7 +148,6 @@ fun ShiftEditorSheet(
     }
     var endsNextDay by remember(initialEndMinute) { mutableStateOf(initialSplit.endsNextDay) }
     var endClockMinute by remember(initialEndMinute) { mutableIntStateOf(initialSplit.endClockMinute) }
-
     val effectiveEndMinute = if (endsNextDay) 1440 + endClockMinute else endClockMinute
 
     var status by remember(initialStatus, mode) {
@@ -159,19 +156,51 @@ fun ShiftEditorSheet(
                 ShiftEditorMode.CLOCK_OUT_CONFIRM,
                 ShiftEditorMode.BACKFILL_COMPLETED,
                 ShiftEditorMode.COMPLETE_PLANNED -> ShiftStatus.COMPLETED
-                ShiftEditorMode.SCHEDULE_CREATE -> initialStatus
+                ShiftEditorMode.SCHEDULE_CREATE,
                 ShiftEditorMode.SCHEDULE_EDIT -> initialStatus
             }
         )
     }
 
     var multiplierOption by remember(initialMultiplier) { mutableStateOf(initialMultiplier) }
+    var appliedTemplate by remember { mutableStateOf<ShiftTemplate?>(null) }
+
+    // Giữ nguyên số tiền đã lưu khi đang mở sửa một ca cũ có sẵn tiền thưởng/phụ cấp
+    var userManuallyEditedBonus by remember(initialShiftId, initialBonusAmount) {
+        mutableStateOf(initialShiftId > 0L && initialBonusAmount > 0L)
+    }
     var bonusText by remember(initialBonusAmount) {
         mutableStateOf(if (initialBonusAmount > 0L) initialBonusAmount.toString() else "")
     }
+    var autoFilledAllowanceAmount by remember { mutableLongStateOf(0L) }
+
+    // Tự động điền phụ cấp khi công việc hoặc giờ bắt đầu rơi vào khung phụ cấp ca (VD: ca sáng)
+    LaunchedEffect(selectedJob, startMinute, appliedTemplate, userManuallyEditedBonus) {
+        val job = selectedJob
+        if (job == null || !job.isPaid) {
+            autoFilledAllowanceAmount = 0L
+            if (!userManuallyEditedBonus) bonusText = ""
+            return@LaunchedEffect
+        }
+        val matchedAllowance = ShiftAllowanceMatcher.resolveEffectiveAllowance(
+            job = job,
+            startMinuteOfDay = startMinute,
+            appliedTemplate = appliedTemplate
+        )
+        autoFilledAllowanceAmount = matchedAllowance
+        if (!userManuallyEditedBonus) {
+            bonusText = if (matchedAllowance > 0L) matchedAllowance.toString() else ""
+        }
+    }
+
     var noteText by remember(initialNote) { mutableStateOf(initialNote) }
 
-    // Trạng thái lặp lại hàng tuần (chỉ bật khi tạo mới ở Tab Xếp lịch)
+    var editingStartTimeDialog by remember { mutableStateOf(false) }
+    var editingEndTimeDialog by remember { mutableStateOf(false) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var manageDeleteTemplates by remember { mutableStateOf(false) }
+
+    // Lặp lại hàng tuần
     var repeatWeekly by remember { mutableStateOf(false) }
     var selectedDays by remember(dateStr) {
         val defaultDay = runCatching { LocalDate.parse(dateStr).dayOfWeek }.getOrDefault(DayOfWeek.MONDAY)
@@ -186,7 +215,6 @@ fun ShiftEditorSheet(
     val timeOrderValid = effectiveEndMinute > startMinute && effectiveEndMinute <= 2879
     val parsedDate = remember(dateStr) { runCatching { LocalDate.parse(dateStr) }.getOrNull() }
 
-    // Tự động kiểm tra trùng lịch mỗi khi người dùng đổi ngày hoặc khung giờ
     LaunchedEffect(dateStr, startMinute, effectiveEndMinute, repeatWeekly, selectedDays, repeatWeeks, initialShiftId) {
         if (parsedDate == null || !timeOrderValid) {
             singleConflicts = emptyList()
@@ -229,80 +257,62 @@ fun ShiftEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        shape = WorkPayShapes.sheetTop,
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = WorkPaySpacing.lg)
                 .navigationBarsPadding()
                 .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.md)
         ) {
             Text(
                 text = when (mode) {
-                    ShiftEditorMode.CLOCK_OUT_CONFIRM -> "Xác nhận kết thúc ca"
-                    ShiftEditorMode.BACKFILL_COMPLETED -> "Nhập ca làm bù"
-                    ShiftEditorMode.COMPLETE_PLANNED -> "Chốt công ca dự kiến"
-                    ShiftEditorMode.SCHEDULE_CREATE -> "Thêm lịch làm / lịch học"
+                    ShiftEditorMode.CLOCK_OUT_CONFIRM,
+                    ShiftEditorMode.COMPLETE_PLANNED -> "Chốt công ca làm"
+                    ShiftEditorMode.BACKFILL_COMPLETED -> "Ghi ca làm / Ca bù"
+                    ShiftEditorMode.SCHEDULE_CREATE -> "Thêm lịch mới"
                     ShiftEditorMode.SCHEDULE_EDIT -> "Chỉnh sửa lịch"
                 },
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.headlineMedium
             )
 
-            // Nhắc màu cam nếu quên bấm dừng quá 24 giờ
-            if (exceededMaxWindowWarning) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = WarningOrangeContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            // 1. Chọn Công việc hoặc Lịch học & cá nhân
+            if (availableJobs.size > 1 && mode != ShiftEditorMode.COMPLETE_PLANNED) {
+                Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    Text(
+                        text = "Danh mục",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
                     ) {
-                        Icon(
-                            imageVector = WorkPayIcons.Warning,
-                            contentDescription = null,
-                            tint = WarningOrange
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Ca bấm giờ đã kéo dài quá 24 tiếng. Vui lòng chỉnh lại đúng Giờ ra thực tế trước khi lưu!",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = WarningOrange,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            // Chọn Công việc / Mục lịch
-            if (availableJobs.size > 1 && mode != ShiftEditorMode.CLOCK_OUT_CONFIRM && mode != ShiftEditorMode.COMPLETE_PLANNED) {
-                Text("Chọn công việc / lịch", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    availableJobs.forEach { job ->
-                        val color = Formatters.parseColorHex(job.colorHex)
-                        FilterChip(
-                            selected = job.id == selectedJobId,
-                            onClick = { selectedJobId = job.id },
-                            label = {
-                                Text(
-                                    if (job.isPaid) job.name else "${job.name} (Không lương)"
-                                )
-                            },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                )
-                            }
-                        )
+                        availableJobs.forEach { job ->
+                            val color = Formatters.parseColorHex(job.colorHex)
+                            FilterChip(
+                                selected = job.id == selectedJobId,
+                                onClick = {
+                                    selectedJobId = job.id
+                                    appliedTemplate = null
+                                    if (initialShiftId == 0L) userManuallyEditedBonus = false
+                                },
+                                label = { Text(job.name, maxLines = 1) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             } else if (selectedJob != null) {
@@ -313,68 +323,142 @@ fun ShiftEditorSheet(
                             .clip(CircleShape)
                             .background(Formatters.parseColorHex(selectedJob.colorHex))
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = selectedJob.name,
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Spacer(modifier = Modifier.width(WorkPaySpacing.xs))
+                    Text(selectedJob.name, style = MaterialTheme.typography.titleLarge)
                 }
             }
 
-            // Chọn ngày (có nút lùi/tiến 1 ngày cực nhanh cho Nhập ca bù & Xếp lịch)
-            if (mode != ShiftEditorMode.CLOCK_OUT_CONFIRM) {
+            // 2. Chọn ngày gọn thoáng
+            Surface(
+                shape = WorkPayShapes.card,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = WorkPayBorders.subtleCardBorder(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xxs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Ngày:", style = MaterialTheme.typography.labelLarge)
+                    Text("Ngày", style = MaterialTheme.typography.labelLarge)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                parsedDate?.minusDays(1)?.let { dateStr = it.toString() }
-                            }
-                        ) {
+                        IconButton(onClick = { parsedDate?.minusDays(1)?.let { dateStr = it.toString() } }) {
                             Icon(WorkPayIcons.ChevronLeft, contentDescription = "Ngày trước")
                         }
                         Text(
                             text = Formatters.formatVietnameseDate(dateStr),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1
                         )
-                        IconButton(
-                            onClick = {
-                                parsedDate?.plusDays(1)?.let { dateStr = it.toString() }
-                            }
-                        ) {
+                        IconButton(onClick = { parsedDate?.plusDays(1)?.let { dateStr = it.toString() } }) {
                             Icon(WorkPayIcons.ChevronRight, contentDescription = "Ngày sau")
                         }
                     }
                 }
-            } else {
-                Text(
-                    text = "Ngày vào ca: ${Formatters.formatVietnameseDate(dateStr)}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
             }
 
-            // Bộ chỉnh Giờ vào (ưu tiên mốc nhanh 06:00 - 21:00 + tăng giảm 15p/5p)
-            MinuteAdjusterCard(
-                label = "Giờ bắt đầu",
-                minuteOfDay = startMinute,
-                quickHours = QuickStartHours,
-                allowEdit = mode != ShiftEditorMode.CLOCK_OUT_CONFIRM || exceededMaxWindowWarning,
-                onMinuteChange = { startMinute = it.coerceIn(0, 1439) }
-            )
+            // 3. HÀNG NÚT TỰ ĐIỀN CA MẪU (VD: Ca 1 / Sáng: 07:00 – 14:00) + vẫn sửa tay tự do bên dưới
+            if (selectedJob != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Nút tự điền ca nhanh",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                            if (templatesForJob.isNotEmpty() && onDeleteTemplate != null) {
+                                TextButton(
+                                    onClick = { manageDeleteTemplates = !manageDeleteTemplates },
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text(
+                                        text = if (manageDeleteTemplates) "Xong" else "Xóa mẫu",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                            if (onSaveTemplate != null && timeOrderValid) {
+                                TextButton(
+                                    onClick = { showSaveTemplateDialog = true },
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Icon(WorkPayIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text("Lưu làm ca mẫu", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
 
-            // Bộ chỉnh Giờ ra thực tế + tùy chọn qua ngày hôm sau
-            MinuteAdjusterCard(
-                label = if (mode == ShiftEditorMode.CLOCK_OUT_CONFIRM) "Giờ ra thực tế (chỉnh được)" else "Giờ kết thúc",
-                minuteOfDay = endClockMinute,
-                suffixTag = if (endsNextDay) "(+1 ngày)" else null,
-                quickHours = QuickEndHours,
-                allowEdit = true,
-                onMinuteChange = { endClockMinute = it.coerceIn(0, 1439) }
-            )
+                    if (templatesForJob.isEmpty()) {
+                        Text(
+                            text = "Chạm giờ bên dưới (VD 07:00 – 14:00) rồi bấm \"+ Lưu làm ca mẫu\" để lần sau chỉ cần chạm 1 nút.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                        ) {
+                            templatesForJob.forEach { tpl ->
+                                val isCurrentTpl = startMinute == tpl.startMinuteOfDay &&
+                                    effectiveEndMinute == tpl.endMinuteOfDay
+                                FilterChip(
+                                    selected = isCurrentTpl,
+                                    onClick = {
+                                        if (manageDeleteTemplates && onDeleteTemplate != null) {
+                                            onDeleteTemplate(tpl.id)
+                                        } else {
+                                            startMinute = tpl.startMinuteOfDay
+                                            val split = SafeguardRules.splitEndMinuteForEditor(tpl.endMinuteOfDay)
+                                            endsNextDay = split.endsNextDay
+                                            endClockMinute = split.endClockMinute
+                                            appliedTemplate = tpl
+                                            userManuallyEditedBonus = false
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "${tpl.name} (${Formatters.formatTimeRange(tpl.startMinuteOfDay, tpl.endMinuteOfDay)})" +
+                                                if (manageDeleteTemplates) " ✕" else "",
+                                            maxLines = 1
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. KHU CHỌN GIỜ BẮT ĐẦU & KẾT THÚC (Bấm mở Lướt bánh xe / Tự gõ số / Mốc nhanh — tự do ngoài ca mẫu)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
+            ) {
+                TimeFieldCard(
+                    label = "Giờ bắt đầu",
+                    timeText = Formatters.formatMinuteOfDay(startMinute),
+                    onClick = { editingStartTimeDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+                TimeFieldCard(
+                    label = "Giờ kết thúc",
+                    timeText = Formatters.formatMinuteOfDay(endClockMinute) + if (endsNextDay) " (+1)" else "",
+                    onClick = { editingEndTimeDialog = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -383,61 +467,93 @@ fun ShiftEditorSheet(
             ) {
                 Text(
                     text = "Kết thúc sang ngày hôm sau (+1 ngày)",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Switch(
                     checked = endsNextDay,
-                    onCheckedChange = { endsNextDay = it }
+                    onCheckedChange = {
+                        endsNextDay = it
+                        appliedTemplate = null
+                    }
                 )
             }
 
             if (!timeOrderValid) {
                 Text(
-                    text = "Giờ kết thúc phải lớn hơn giờ bắt đầu (bật '+1 ngày' nếu lịch kéo qua 00:00 đêm).",
+                    text = "Giờ kết thúc phải lớn hơn giờ bắt đầu (bật '+1 ngày' nếu lịch qua nửa đêm).",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
-            // Chọn trạng thái PLANNED vs COMPLETED khi ở Tab Xếp lịch
-            if ((mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) && selectedJob?.isPaid == true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = status == ShiftStatus.PLANNED,
-                        onClick = { status = ShiftStatus.PLANNED },
-                        label = { Text("Lịch dự kiến") }
-                    )
-                    FilterChip(
-                        selected = status == ShiftStatus.COMPLETED,
-                        onClick = { status = ShiftStatus.COMPLETED },
-                        label = { Text("Đã chốt công") }
-                    )
-                }
-            }
-
-            // Hệ số OT & Tiền thưởng nóng / Tip (chỉ hiện cho Công việc có tính lương)
+            // 5. Cấu hình riêng cho Công việc tính lương (Trạng thái, Hệ số OT, Phụ cấp & Tip)
             if (selectedJob?.isPaid == true) {
-                Text("Hệ số lương ca này", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1.0 to "1.0x (Thường)", 1.5 to "1.5x (Tăng ca)", 2.0 to "2.0x (Ngày lễ)").forEach { (mult, title) ->
+                if (mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
                         FilterChip(
-                            selected = multiplierOption == mult,
-                            onClick = { multiplierOption = mult },
-                            label = { Text(title) }
+                            selected = status == ShiftStatus.PLANNED,
+                            onClick = { status = ShiftStatus.PLANNED },
+                            label = { Text("Lịch dự kiến", maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = status == ShiftStatus.COMPLETED,
+                            onClick = { status = ShiftStatus.COMPLETED },
+                            label = { Text("Đã chốt công", maxLines = 1) }
                         )
                     }
                 }
 
-                OutlinedTextField(
-                    value = bonusText,
-                    onValueChange = { input -> bonusText = input.filter { it.isDigit() } },
-                    label = { Text("Tiền thưởng nóng / Tip ca này (VNĐ)") },
-                    placeholder = { Text("0") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    Text(
+                        text = "Hệ số lương",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                        listOf(1.0 to "1.0x Thường", 1.5 to "1.5x Tăng ca", 2.0 to "2.0x Ngày lễ").forEach { (mult, title) ->
+                            FilterChip(
+                                selected = multiplierOption == mult,
+                                onClick = { multiplierOption = mult },
+                                label = { Text(title, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xxs)) {
+                    OutlinedTextField(
+                        value = bonusText,
+                        onValueChange = { input ->
+                            userManuallyEditedBonus = true
+                            bonusText = input.filter { it.isDigit() }
+                        },
+                        label = { Text("Phụ cấp ca / Thưởng nóng / Tip (VNĐ)") },
+                        placeholder = { Text("0") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = WorkPayShapes.button,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (autoFilledAllowanceAmount > 0L && !userManuallyEditedBonus) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = WorkPayIcons.AutoAllowance,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Đã tự điền phụ cấp ca +${Formatters.formatVnd(autoFilledAllowanceAmount)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -445,20 +561,21 @@ fun ShiftEditorSheet(
                 onValueChange = { noteText = it },
                 label = { Text("Ghi chú (tùy chọn)") },
                 singleLine = true,
+                shape = WorkPayShapes.button,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Khối Lặp lại hàng tuần (chỉ dành cho tạo lịch mới ở Tab 2)
+            // 6. Lặp lại hàng tuần (Tab Xếp lịch)
             if (mode == ShiftEditorMode.SCHEDULE_CREATE && onPreviewWeeklyConflicts != null) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
+                Surface(
+                    shape = WorkPayShapes.card,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    border = WorkPayBorders.subtleCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(WorkPaySpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -473,7 +590,6 @@ fun ShiftEditorSheet(
                         }
 
                         if (repeatWeekly) {
-                            Text("Chọn các thứ trong tuần:", style = MaterialTheme.typography.bodyMedium)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -491,7 +607,7 @@ fun ShiftEditorSheet(
                                                 selectedDays + day
                                             }
                                         },
-                                        label = { Text(Formatters.shortDayOfWeekVi(day)) }
+                                        label = { Text(Formatters.shortDayOfWeekVi(day), maxLines = 1) }
                                     )
                                 }
                             }
@@ -503,17 +619,18 @@ fun ShiftEditorSheet(
                             ) {
                                 Text("Số tuần lặp:", style = MaterialTheme.typography.bodyMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(
-                                        onClick = { repeatWeeks = (repeatWeeks - 1).coerceAtLeast(1) }
-                                    ) { Text("-") }
+                                    OutlinedButton(onClick = { repeatWeeks = (repeatWeeks - 1).coerceAtLeast(1) }) {
+                                        Text("-")
+                                    }
                                     Text(
                                         text = "$repeatWeeks tuần",
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        style = MaterialTheme.typography.titleMedium
+                                        modifier = Modifier.padding(horizontal = WorkPaySpacing.sm),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1
                                     )
-                                    OutlinedButton(
-                                        onClick = { repeatWeeks = (repeatWeeks + 1).coerceAtMost(16) }
-                                    ) { Text("+") }
+                                    OutlinedButton(onClick = { repeatWeeks = (repeatWeeks + 1).coerceAtMost(16) }) {
+                                        Text("+")
+                                    }
                                 }
                             }
                         }
@@ -521,12 +638,10 @@ fun ShiftEditorSheet(
                 }
             }
 
-            // Cảnh báo đỏ chống trùng lịch (Ca đơn)
+            // 7. Cảnh báo đỏ chống trùng lịch
             if (singleConflicts.isNotEmpty()) {
                 ConflictAlertBanner(conflicts = singleConflicts)
             }
-
-            // Cảnh báo đỏ chống trùng lịch (Lặp hàng tuần)
             val preview = weeklyPreview
             if (repeatWeekly && preview != null && preview.conflicts.isNotEmpty()) {
                 ConflictAlertBanner(
@@ -535,30 +650,30 @@ fun ShiftEditorSheet(
                 )
             }
 
-            // Hộp xem trước thời lượng & thu nhập tạm tính của ca
+            // 8. Thanh tóm tắt thời lượng & tiền ca
             if (timeOrderValid) {
                 val durationStr = Formatters.formatDurationMinutes(effectiveEndMinute - startMinute)
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
+                Surface(
+                    shape = WorkPayShapes.card,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = WorkPaySpacing.md, vertical = WorkPaySpacing.sm),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Thời lượng: $durationStr",
-                            style = MaterialTheme.typography.bodyLarge
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         if (selectedJob?.isPaid == true) {
                             Text(
                                 text = Formatters.formatVnd(estimatedPay),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
@@ -567,7 +682,7 @@ fun ShiftEditorSheet(
                 }
             }
 
-            // Cụm nút hành động dưới cùng
+            // 9. Cụm nút Lưu / Xóa / Hủy
             val blockingSingleConflicts = if (mode == ShiftEditorMode.CLOCK_OUT_CONFIRM) {
                 TimeTrackerMath.filterBlockingClockOutConflicts(singleConflicts)
             } else {
@@ -582,30 +697,31 @@ fun ShiftEditorSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
             ) {
                 if (onDelete != null && initialShiftId > 0L) {
                     OutlinedButton(
                         onClick = onDelete,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
+                        shape = WorkPayShapes.button,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.height(WorkPaySpacing.primaryButtonHeight)
                     ) {
-                        Icon(WorkPayIcons.Delete, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Xóa")
+                        Icon(WorkPayIcons.Delete, contentDescription = "Xóa")
                     }
                 }
 
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(WorkPaySpacing.primaryButtonHeight)
                 ) {
-                    Text("Hủy")
+                    Text("Hủy", maxLines = 1)
                 }
 
                 Button(
                     enabled = canSavePrimary,
+                    shape = WorkPayShapes.button,
                     onClick = {
                         onSubmit(
                             ShiftEditorSubmission(
@@ -625,19 +741,22 @@ fun ShiftEditorSheet(
                             )
                         )
                     },
-                    modifier = Modifier.weight(1.4f)
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .height(WorkPaySpacing.primaryButtonHeight)
                 ) {
                     Text(
-                        when (mode) {
+                        text = when (mode) {
                             ShiftEditorMode.CLOCK_OUT_CONFIRM,
                             ShiftEditorMode.COMPLETE_PLANNED -> "Chốt công"
                             else -> "Lưu lịch"
-                        }
+                        },
+                        maxLines = 1,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            // Nút phụ thông minh cho Lặp hàng tuần: chỉ lưu các ngày không bị đụng lịch
             if (repeatWeekly && preview != null && preview.conflicts.isNotEmpty() && preview.validDates.isNotEmpty() && timeOrderValid) {
                 OutlinedButton(
                     onClick = {
@@ -659,120 +778,193 @@ fun ShiftEditorSheet(
                             )
                         )
                     },
+                    shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Chỉ lưu ${preview.validDates.size} ngày không trùng")
+                    Text("Chỉ lưu ${preview.validDates.size} ngày không trùng", maxLines = 1)
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(WorkPaySpacing.sm))
         }
+    }
+
+    if (editingStartTimeDialog) {
+        TimePicker3In1Dialog(
+            title = "Chọn giờ bắt đầu",
+            initialMinuteOfDay = startMinute,
+            onConfirm = { picked ->
+                startMinute = picked
+                appliedTemplate = null
+                editingStartTimeDialog = false
+            },
+            onDismiss = { editingStartTimeDialog = false }
+        )
+    }
+
+    if (editingEndTimeDialog) {
+        TimePicker3In1Dialog(
+            title = "Chọn giờ kết thúc",
+            initialMinuteOfDay = endClockMinute,
+            onConfirm = { picked ->
+                endClockMinute = picked
+                appliedTemplate = null
+                editingEndTimeDialog = false
+            },
+            onDismiss = { editingEndTimeDialog = false }
+        )
+    }
+
+    if (showSaveTemplateDialog && selectedJob != null && onSaveTemplate != null) {
+        SaveShiftTemplateDialog(
+            jobName = selectedJob.name,
+            isPaidJob = selectedJob.isPaid,
+            timeRangeText = Formatters.formatTimeRange(startMinute, effectiveEndMinute),
+            initialAllowance = if (userManuallyEditedBonus) bonusAmount else 0L,
+            onConfirm = { tplName, tplAllowance ->
+                onSaveTemplate(
+                    ShiftTemplate(
+                        id = 0L,
+                        jobId = selectedJob.id,
+                        name = tplName,
+                        startMinuteOfDay = startMinute,
+                        endMinuteOfDay = effectiveEndMinute,
+                        defaultAllowance = if (selectedJob.isPaid) tplAllowance else 0L
+                    )
+                )
+                showSaveTemplateDialog = false
+            },
+            onDismiss = { showSaveTemplateDialog = false }
+        )
     }
 }
 
 @Composable
-private fun MinuteAdjusterCard(
+private fun TimeFieldCard(
     label: String,
-    minuteOfDay: Int,
-    suffixTag: String? = null,
-    quickHours: List<Int>,
-    allowEdit: Boolean,
-    onMinuteChange: (Int) -> Unit
+    timeText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        ),
-        modifier = Modifier.fillMaxWidth()
+    Surface(
+        shape = WorkPayShapes.card,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = WorkPayBorders.subtleCardBorder(),
+        modifier = modifier
+            .clip(WorkPayShapes.card)
+            .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(WorkPaySpacing.md),
+            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xxs)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(label, style = MaterialTheme.typography.labelLarge)
                 Text(
-                    text = buildString {
-                        append(Formatters.formatMinuteOfDay(minuteOfDay))
-                        if (suffixTag != null) append(" $suffixTag")
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = WorkPayIcons.Timer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
-
-            if (allowEdit) {
-                // Hàng chọn nhanh các giờ sinh hoạt phổ biến (06h..21h)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    quickHours.forEach { h ->
-                        val target = h * 60
-                        val selected = minuteOfDay == target
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surface
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .clickable { onMinuteChange(target) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "%02d:00".format(h),
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-
-                // Nút tinh chỉnh phút lẻ (-30p, -5p, +5p, +30p) để bấm 1 tay cực lẹ
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(-30 to "-30p", -5 to "-5p", -1 to "-1p", 1 to "+1p", 5 to "+5p", 30 to "+30p").forEach { (delta, text) ->
-                        OutlinedButton(
-                            onClick = { onMinuteChange((minuteOfDay + delta).coerceIn(0, 1439)) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = ButtonDefaults.TextButtonContentPadding
-                        ) {
-                            Text(text, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+            Text(
+                text = "Chạm để lướt / nhập số",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
         }
     }
 }
 
 @Composable
+private fun SaveShiftTemplateDialog(
+    jobName: String,
+    isPaidJob: Boolean,
+    timeRangeText: String,
+    initialAllowance: Long,
+    onConfirm: (name: String, allowance: Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var allowanceText by remember(initialAllowance) {
+        mutableStateOf(if (initialAllowance > 0L) initialAllowance.toString() else "")
+    }
+    val allowanceVal = allowanceText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lưu nút Ca mẫu nhanh") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)) {
+                Text(
+                    text = "$jobName • Khung giờ $timeRangeText",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Tên nút (VD: Ca 1 / Sáng, Ca tối)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (isPaidJob) {
+                    OutlinedTextField(
+                        value = allowanceText,
+                        onValueChange = { raw -> allowanceText = raw.filter { it.isDigit() } },
+                        label = { Text("Phụ cấp riêng ca này (để trống nếu theo khung giờ Job)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.trim().isNotEmpty(),
+                onClick = { onConfirm(name.trim(), allowanceVal) }
+            ) {
+                Text("Lưu nút ca mẫu")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy")
+            }
+        }
+    )
+}
+
+@Composable
 private fun ConflictAlertBanner(
     conflicts: List<ShiftConflict>,
-    headerText: String = "Cảnh báo trùng lịch!"
+    headerText: String = "Trùng khung giờ!"
 ) {
     Card(
+        shape = WorkPayShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(WorkPaySpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xxs)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -794,14 +986,7 @@ private fun ConflictAlertBanner(
                     conflict.conflictingShift.endMinuteOfDay
                 )
                 Text(
-                    text = "• ${Formatters.formatVietnameseDate(conflict.conflictingShift.date)}: Trùng với ${conflict.conflictingJobName} ($range)",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (conflicts.size > 5) {
-                Text(
-                    text = "…và ${conflicts.size - 5} lịch trùng khác.",
+                    text = "• ${Formatters.formatVietnameseDate(conflict.conflictingShift.date)}: ${conflict.conflictingJobName} ($range)",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )

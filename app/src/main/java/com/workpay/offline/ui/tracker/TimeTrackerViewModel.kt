@@ -6,13 +6,13 @@ import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.PayrollCalculator
 import com.workpay.offline.domain.logic.SafeguardRules
-import com.workpay.offline.domain.logic.TimeTrackerMath
-import com.workpay.offline.domain.model.ActiveShiftState
-import com.workpay.offline.domain.model.ClockOutDraft
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.ui.common.Formatters
+import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSubmission
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,24 +24,29 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+data class TodaySheetRequest(
+    val mode: ShiftEditorMode,
+    val shift: Shift? = null
+)
+
 data class TimeTrackerUiState(
     val todayDate: String = LocalDate.now().toString(),
     val activePaidJobs: List<Job> = emptyList(),
     val allJobsById: Map<Long, Job> = emptyMap(),
-    val selectedJobId: Long = 0L,
-    val activeShift: ActiveShiftState? = null,
-    val activeJob: Job? = null,
-    val todayCompletedShifts: List<Shift> = emptyList(),
-    val todayPlannedPaidShifts: List<Shift> = emptyList(),
+    val shiftTemplates: List<ShiftTemplate> = emptyList(),
+    val todayAllShifts: List<Shift> = emptyList(),
     val todayEarnedTotal: Long = 0L,
+    val todayCompletedPaidCount: Int = 0,
+    val todayTotalPaidCount: Int = 0,
     val todayWorkedMinutes: Int = 0,
-    val clockOutDraft: ClockOutDraft? = null,
-    val showBackfillSheet: Boolean = false,
+    val lockscreenEnabled: Boolean = false,
+    val sheetRequest: TodaySheetRequest? = null,
     val bannerMessage: String? = null
 )
 
 /**
- * ViewModel cho Tab 1: Bấm công bằng Timestamp Diffing (0% CPU & 0% pin khi tắt màn hình).
+ * ViewModel cho Tab 1 "Hôm nay": Bỏ hoàn toàn đồng hồ đếm giây thừa, tập trung hiển thị lịch đã xếp trong ngày
+ * để bấm "Chốt ca" 1 chạm (tự điền phụ cấp ca) hoặc thêm nhanh ca làm / ca bù.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimeTrackerViewModel(
@@ -50,52 +55,45 @@ class TimeTrackerViewModel(
 ) : ViewModel() {
 
     private val currentDateFlow = MutableStateFlow(LocalDate.now().toString())
-    private val selectedJobIdFlow = MutableStateFlow(0L)
-    private val clockOutDraftFlow = MutableStateFlow<ClockOutDraft?>(null)
-    private val showBackfillFlow = MutableStateFlow(false)
+    private val sheetRequestFlow = MutableStateFlow<TodaySheetRequest?>(null)
     private val bannerMessageFlow = MutableStateFlow<String?>(null)
 
     private val todayShiftsFlow = currentDateFlow.flatMapLatest { today ->
         repository.observeShiftsInRange(today, today)
     }
 
+    init {
+        // Dọn sạch cờ phiên bấm giờ cũ nếu người dùng nâng cấp từ v1.0
+        viewModelScope.launch { prefs.clearActiveShift() }
+    }
+
     val uiState: StateFlow<TimeTrackerUiState> = combine(
         repository.observeAllJobs(),
-        prefs.activeShiftFlow,
+        repository.observeAllTemplates(),
         todayShiftsFlow,
-        selectedJobIdFlow,
-        combine(clockOutDraftFlow, showBackfillFlow, bannerMessageFlow) { a, b, c -> Triple(a, b, c) }
-    ) { allJobs, activeShift, todayShifts, chosenJobId, overlays ->
+        prefs.lockscreenScheduleEnabledFlow,
+        combine(sheetRequestFlow, bannerMessageFlow) { a, b -> a to b }
+    ) { allJobs, templates, todayShifts, lockEnabled, (sheetReq, banner) ->
         val jobsById = allJobs.associateBy { it.id }
         val activePaidJobs = allJobs.filter { it.isActive && it.isPaid }
+        val sortedToday = todayShifts.sortedBy { it.startMinuteOfDay }
 
-        val effectiveSelectedJobId = when {
-            activeShift != null -> activeShift.jobId
-            activePaidJobs.any { it.id == chosenJobId } -> chosenJobId
-            else -> activePaidJobs.firstOrNull()?.id ?: 0L
-        }
-
-        val completedPaidToday = todayShifts.filter {
-            it.status == ShiftStatus.COMPLETED && jobsById[it.jobId]?.isPaid == true
-        }
-        val plannedPaidToday = todayShifts.filter {
-            it.status == ShiftStatus.PLANNED && jobsById[it.jobId]?.isPaid == true
-        }
+        val paidToday = sortedToday.filter { jobsById[it.jobId]?.isPaid == true }
+        val completedPaidToday = paidToday.filter { it.status == ShiftStatus.COMPLETED }
 
         TimeTrackerUiState(
             todayDate = currentDateFlow.value,
             activePaidJobs = activePaidJobs,
             allJobsById = jobsById,
-            selectedJobId = effectiveSelectedJobId,
-            activeShift = activeShift,
-            activeJob = activeShift?.let { jobsById[it.jobId] },
-            todayCompletedShifts = completedPaidToday,
-            todayPlannedPaidShifts = plannedPaidToday,
+            shiftTemplates = templates,
+            todayAllShifts = sortedToday,
             todayEarnedTotal = completedPaidToday.sumOf { PayrollCalculator.calculateShiftPay(it) },
+            todayCompletedPaidCount = completedPaidToday.size,
+            todayTotalPaidCount = paidToday.size,
             todayWorkedMinutes = completedPaidToday.sumOf { it.durationMinutes },
-            clockOutDraft = overlays.first,
-            showBackfillSheet = overlays.second,
-            bannerMessage = overlays.third
+            lockscreenEnabled = lockEnabled,
+            sheetRequest = sheetReq,
+            bannerMessage = banner
         )
     }.stateIn(
         scope = viewModelScope,
@@ -110,72 +108,27 @@ class TimeTrackerViewModel(
         }
     }
 
-    fun selectJob(jobId: Long) {
-        selectedJobIdFlow.value = jobId
+    fun openCompletePlannedSheet(shift: Shift) {
+        sheetRequestFlow.value = TodaySheetRequest(
+            mode = ShiftEditorMode.COMPLETE_PLANNED,
+            shift = shift
+        )
     }
 
-    /**
-     * Bắt đầu ca làm: Chỉ ghi mốc thời gian vào Preferences DataStore (kèm plannedShiftId nếu vào từ ca dự kiến).
-     */
-    fun startShift(jobIdOverride: Long? = null, plannedShiftId: Long? = null) {
-        val jobId = jobIdOverride ?: uiState.value.selectedJobId
-        if (jobId <= 0L) return
-        viewModelScope.launch {
-            prefs.startShift(
-                jobId = jobId,
-                startEpochMillis = System.currentTimeMillis(),
-                linkedPlannedShiftId = plannedShiftId
-            )
-            bannerMessageFlow.value = null
-        }
+    fun openEditShiftSheet(shift: Shift) {
+        sheetRequestFlow.value = TodaySheetRequest(
+            mode = ShiftEditorMode.SCHEDULE_EDIT,
+            shift = shift
+        )
     }
 
-    /**
-     * Mở BottomSheet xác nhận kết thúc ca, tự động khớp với ca dự kiến PLANNED (nếu có) để không tự chặn trùng lịch.
-     */
-    fun requestClockOut() {
-        val active = uiState.value.activeShift ?: return
-        viewModelScope.launch {
-            val rawDraft = TimeTrackerMath.computeClockOutDraft(
-                startEpochMillis = active.startEpochMillis,
-                endEpochMillis = System.currentTimeMillis()
-            )
-            val startLocal = LocalDate.parse(rawDraft.date)
-            val nearby = repository.getShiftsInRangeOnce(
-                startDate = startLocal.minusDays(1).toString(),
-                endDate = startLocal.plusDays(1).toString()
-            )
-            val resolvedId = TimeTrackerMath.resolveClockOutTargetShiftId(
-                jobId = active.jobId,
-                candidateDate = rawDraft.date,
-                startMinuteOfDay = rawDraft.startMinuteOfDay,
-                endMinuteOfDay = rawDraft.endMinuteOfDay,
-                nearbyShifts = nearby,
-                linkedPlannedShiftId = active.linkedPlannedShiftId
-            )
-            clockOutDraftFlow.value = rawDraft.copy(resolvedShiftId = resolvedId)
-        }
-    }
-
-    fun dismissClockOutSheet() {
-        clockOutDraftFlow.value = null
-    }
-
-    fun cancelRunningShiftWithoutSaving() {
-        viewModelScope.launch {
-            prefs.clearActiveShift()
-            clockOutDraftFlow.value = null
-            bannerMessageFlow.value = "Đã hủy phiên bấm giờ hiện tại."
-        }
-    }
-
-    fun openBackfillSheet() {
+    fun openQuickLogSheet() {
         refreshTodayIfChanged()
-        showBackfillFlow.value = true
+        sheetRequestFlow.value = TodaySheetRequest(mode = ShiftEditorMode.BACKFILL_COMPLETED)
     }
 
-    fun dismissBackfillSheet() {
-        showBackfillFlow.value = false
+    fun dismissSheet() {
+        sheetRequestFlow.value = null
     }
 
     suspend fun checkConflicts(
@@ -187,10 +140,7 @@ class TimeTrackerViewModel(
         return repository.checkConflicts(date, startMinute, endMinute, excludeId)
     }
 
-    /**
-     * Lưu ca COMPLETED khi xác nhận kết thúc ca (nâng cấp ca dự kiến nếu khớp ID) và xóa trạng thái DataStore.
-     */
-    fun confirmClockOut(submission: ShiftEditorSubmission) {
+    fun saveShiftSubmission(submission: ShiftEditorSubmission) {
         viewModelScope.launch {
             val job = uiState.value.allJobsById[submission.jobId] ?: return@launch
             val conflicts = repository.checkConflicts(
@@ -199,65 +149,74 @@ class TimeTrackerViewModel(
                 endMinute = submission.endMinuteOfDay,
                 excludeShiftId = submission.shiftId.takeIf { it > 0L }
             )
-            if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = true)) {
-                bannerMessageFlow.value = "Không thể lưu: Khung giờ bị trùng với một ca đã chốt công trước đó!"
+            if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = false)) {
+                bannerMessageFlow.value = "Không thể lưu: Trùng giờ với ${conflicts.first().conflictingJobName}!"
                 return@launch
             }
+
+            val existing = uiState.value.sheetRequest?.shift
+            val rateSnapshot = when {
+                !job.isPaid -> 0L
+                existing != null && existing.status == ShiftStatus.COMPLETED && existing.jobId == job.id -> {
+                    existing.hourlyRateSnapshot
+                }
+                else -> job.hourlyRate
+            }
+
             val savedShift = Shift(
                 id = submission.shiftId,
                 jobId = job.id,
                 date = submission.date,
                 startMinuteOfDay = submission.startMinuteOfDay,
                 endMinuteOfDay = submission.endMinuteOfDay,
-                hourlyRateSnapshot = job.hourlyRate,
+                hourlyRateSnapshot = rateSnapshot,
                 multiplier = submission.multiplier,
                 bonusAmount = submission.bonusAmount,
-                status = ShiftStatus.COMPLETED,
+                status = if (job.isPaid) submission.status else ShiftStatus.PLANNED,
                 note = submission.note
             )
             repository.saveShift(savedShift)
-            prefs.clearActiveShift()
-            clockOutDraftFlow.value = null
-            bannerMessageFlow.value = "Đã chốt ca ${job.name} (+${
-                com.workpay.offline.ui.common.Formatters.formatVnd(
-                    PayrollCalculator.calculateShiftPay(savedShift)
-                )
-            })"
+            sheetRequestFlow.value = null
+            bannerMessageFlow.value = if (job.isPaid && savedShift.status == ShiftStatus.COMPLETED) {
+                "Đã chốt ca ${job.name} (+${Formatters.formatVnd(PayrollCalculator.calculateShiftPay(savedShift))})"
+            } else {
+                "Đã cập nhật lịch ${job.name}."
+            }
         }
     }
 
-    /**
-     * Lưu ca làm bù trong quá khứ trực tiếp dưới dạng COMPLETED mà không cần chạy đồng hồ.
-     */
-    fun saveBackfillShift(submission: ShiftEditorSubmission) {
+    fun deleteShift(shiftId: Long) {
         viewModelScope.launch {
-            val job = uiState.value.allJobsById[submission.jobId] ?: return@launch
-            val conflicts = repository.checkConflicts(
-                date = submission.date,
-                startMinute = submission.startMinuteOfDay,
-                endMinute = submission.endMinuteOfDay,
-                excludeShiftId = null
-            )
-            if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = false)) {
-                bannerMessageFlow.value = "Không thể lưu ca bù do bị trùng lịch trong ngày ${submission.date}."
-                return@launch
-            }
-            val savedShift = Shift(
-                id = 0L,
-                jobId = job.id,
-                date = submission.date,
-                startMinuteOfDay = submission.startMinuteOfDay,
-                endMinuteOfDay = submission.endMinuteOfDay,
-                hourlyRateSnapshot = job.hourlyRate,
-                multiplier = submission.multiplier,
-                bonusAmount = submission.bonusAmount,
-                status = ShiftStatus.COMPLETED,
-                note = submission.note
-            )
-            repository.saveShift(savedShift)
-            showBackfillFlow.value = false
-            bannerMessageFlow.value = "Đã lưu ca bù ngày ${submission.date}"
+            repository.deleteShift(shiftId)
+            sheetRequestFlow.value = null
+            bannerMessageFlow.value = "Đã xóa lịch."
         }
+    }
+
+    fun saveShiftTemplate(template: ShiftTemplate) {
+        viewModelScope.launch {
+            repository.saveShiftTemplate(template)
+            bannerMessageFlow.value = "Đã lưu nút ca mẫu \"${template.name}\""
+        }
+    }
+
+    fun deleteShiftTemplate(templateId: Long) {
+        viewModelScope.launch {
+            repository.deleteShiftTemplate(templateId)
+        }
+    }
+
+    fun setLockscreenScheduleEnabled(enabled: Boolean, feedbackMessage: String? = null) {
+        viewModelScope.launch {
+            prefs.setLockscreenScheduleEnabled(enabled)
+            if (feedbackMessage != null) {
+                bannerMessageFlow.value = feedbackMessage
+            }
+        }
+    }
+
+    fun postBanner(message: String) {
+        bannerMessageFlow.value = message
     }
 
     fun clearBanner() {

@@ -3,6 +3,7 @@ package com.workpay.offline.domain.logic
 import com.workpay.offline.data.backup.BackupPayload
 import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.domain.model.Job
+import com.workpay.offline.domain.model.ShiftTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -60,5 +61,63 @@ class ShiftAllowanceAndBackupV2Test {
         assertEquals(0L, restoredV1.jobs.single().allowanceAmount)
         assertEquals(300, restoredV1.jobs.single().allowanceStartMinute)
         assertEquals(720, restoredV1.jobs.single().allowanceEndMinute)
+    }
+
+    @Test
+    fun resolveEffectiveAllowance_combinesShiftTemplateAndCustomOutsideTemplateShifts() {
+        // Nút tự điền "Ca 1 / Sáng: 07:00 - 14:00" không cần nhập lại phụ cấp riêng vẫn tự nhận +20.000đ từ khung sáng của Job
+        val ca1Sang = ShiftTemplate(
+            id = 1L,
+            jobId = 1L,
+            name = "Ca 1 / Sáng",
+            startMinuteOfDay = 7 * 60,
+            endMinuteOfDay = 14 * 60,
+            defaultAllowance = 0L
+        )
+        assertEquals(
+            20_000L,
+            ShiftAllowanceMatcher.resolveEffectiveAllowance(
+                job = morningAllowanceJob,
+                startMinuteOfDay = ca1Sang.startMinuteOfDay,
+                appliedTemplate = ca1Sang
+            )
+        )
+
+        // Hoặc ca mẫu có mức phụ cấp đặc biệt riêng (VD: Ca gãy +30.000đ) thì ưu tiên mức của ca mẫu đó
+        val caGay = ShiftTemplate(
+            id = 2L,
+            jobId = 1L,
+            name = "Ca gãy đặc biệt",
+            startMinuteOfDay = 11 * 60,
+            endMinuteOfDay = 19 * 60,
+            defaultAllowance = 30_000L
+        )
+        assertEquals(
+            30_000L,
+            ShiftAllowanceMatcher.resolveEffectiveAllowance(
+                job = morningAllowanceJob,
+                startMinuteOfDay = caGay.startMinuteOfDay,
+                appliedTemplate = caGay
+            )
+        )
+
+        // Khi người dùng tự thêm ca lẻ NGOÀI khung ca mẫu (appliedTemplate = null):
+        // 08:30 - 13:30 (vẫn là sáng) -> tự nhận +20.000đ; 15:00 - 20:00 (chiều) -> 0đ
+        assertEquals(
+            20_000L,
+            ShiftAllowanceMatcher.resolveEffectiveAllowance(
+                job = morningAllowanceJob,
+                startMinuteOfDay = 8 * 60 + 30,
+                appliedTemplate = null
+            )
+        )
+        assertEquals(
+            0L,
+            ShiftAllowanceMatcher.resolveEffectiveAllowance(
+                job = morningAllowanceJob,
+                startMinuteOfDay = 15 * 60,
+                appliedTemplate = null
+            )
+        )
     }
 }

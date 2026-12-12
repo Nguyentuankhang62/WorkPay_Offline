@@ -9,6 +9,7 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.domain.model.ShiftTemplate
 import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSubmission
 import com.workpay.offline.ui.common.WeeklyConflictPreview
@@ -35,6 +36,7 @@ data class ScheduleUiState(
     val isMonthOverviewExpanded: Boolean = false,
     val activeSelectableJobs: List<Job> = emptyList(),
     val allJobsById: Map<Long, Job> = emptyMap(),
+    val shiftTemplates: List<ShiftTemplate> = emptyList(),
     val shiftsByDate: Map<String, List<Shift>> = emptyMap(),
     val selectedDayShifts: List<Shift> = emptyList(),
     val sheetTarget: ScheduleSheetTarget? = null,
@@ -66,9 +68,9 @@ class ScheduleViewModel(
         selectedDateFlow,
         displayedMonthFlow,
         monthExpandedFlow,
-        repository.observeAllJobs(),
+        combine(repository.observeAllJobs(), repository.observeAllTemplates()) { j, t -> j to t },
         combine(visibleShiftsFlow, sheetTargetFlow, bannerFlow) { a, b, c -> Triple(a, b, c) }
-    ) { selDate, dispMonth, expanded, allJobs, triple ->
+    ) { selDate, dispMonth, expanded, (allJobs, templates), triple ->
         val jobsById = allJobs.associateBy { it.id }
         val activeJobs = allJobs.filter { it.isActive }
         val grouped = triple.first.groupBy { it.date }
@@ -80,6 +82,7 @@ class ScheduleViewModel(
             isMonthOverviewExpanded = expanded,
             activeSelectableJobs = activeJobs,
             allJobsById = jobsById,
+            shiftTemplates = templates,
             shiftsByDate = grouped,
             selectedDayShifts = dayShifts,
             sheetTarget = triple.second,
@@ -283,6 +286,19 @@ class ScheduleViewModel(
             repository.deleteShift(shiftId)
             sheetTargetFlow.value = null
             bannerFlow.value = "Đã xóa lịch."
+        }
+    }
+
+    fun saveShiftTemplate(template: ShiftTemplate) {
+        viewModelScope.launch {
+            repository.saveShiftTemplate(template)
+            bannerFlow.value = "Đã lưu nút ca mẫu \"${template.name}\""
+        }
+    }
+
+    fun deleteShiftTemplate(templateId: Long) {
+        viewModelScope.launch {
+            repository.deleteShiftTemplate(templateId)
         }
     }
 

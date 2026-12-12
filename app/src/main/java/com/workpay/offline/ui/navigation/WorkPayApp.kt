@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -12,12 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,7 +45,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import java.time.LocalDate
 
 /**
- * Khung điều hướng 4 Tab hoàn chỉnh của ứng dụng WorkPay Offline.
+ * Khung điều hướng 4 Tab chuẩn Design System v1.1 của ứng dụng WorkPay Offline.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -56,15 +59,20 @@ fun WorkPayApp(container: AppContainer) {
     val payrollViewModel: PayrollViewModel = viewModel(factory = container.viewModelFactory)
     val jobsViewModel: JobsViewModel = viewModel(factory = container.viewModelFactory)
 
-    // Theo dõi động ngày hiện tại khi mở lại app qua nửa đêm để không bao giờ ghi đè thông báo khóa bằng lịch hôm qua
     val observedTodayFlow = remember { MutableStateFlow(LocalDate.now().toString()) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val resumeTickFlow = remember { MutableStateFlow(0) }
+
+    // Khi người dùng vừa bật quyền thông báo từ Cài đặt Samsung quay về app, tự động đăng ngay lịch lên màn hình khóa
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) {
+            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
                 observedTodayFlow.value = SafeguardRules.resolveObservedToday(
                     previousSubscribedDate = observedTodayFlow.value,
                     currentSystemDate = LocalDate.now().toString()
                 )
+                resumeTick++
+                resumeTickFlow.value = resumeTick
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -75,11 +83,11 @@ fun WorkPayApp(container: AppContainer) {
         observedTodayFlow.flatMapLatest { today ->
             combine(
                 container.preferencesRepository.lockscreenScheduleEnabledFlow,
-                container.preferencesRepository.activeShiftFlow,
                 container.repository.observeAllJobs(),
-                container.repository.observeShiftsInRange(today, today)
-            ) { enabled, activeShift, jobs, shifts ->
-                LockscreenSyncSnapshot(enabled, today, shifts, jobs.associateBy { it.id }, activeShift)
+                container.repository.observeShiftsInRange(today, today),
+                resumeTickFlow
+            ) { enabled, jobs, shifts, _ ->
+                LockscreenSyncSnapshot(enabled, today, shifts, jobs.associateBy { it.id })
             }
         }.collectLatest { snapshot ->
             val currentSysToday = LocalDate.now().toString()
@@ -91,16 +99,19 @@ fun WorkPayApp(container: AppContainer) {
                     enabled = snapshot.enabled,
                     todayDate = snapshot.today,
                     todayShifts = snapshot.shifts,
-                    jobsById = snapshot.jobsById,
-                    activeShift = snapshot.activeShift
+                    jobsById = snapshot.jobsById
                 )
             }
         }
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp
+            ) {
                 WorkPayDestination.entries.forEach { destination ->
                     NavigationBarItem(
                         selected = currentTab == destination,
@@ -111,7 +122,13 @@ fun WorkPayApp(container: AppContainer) {
                                 contentDescription = destination.title
                             )
                         },
-                        label = { Text(destination.title) }
+                        label = {
+                            Text(
+                                text = destination.title,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
             }
@@ -126,6 +143,7 @@ fun WorkPayApp(container: AppContainer) {
                 WorkPayDestination.TRACKER -> {
                     TimeTrackerScreen(
                         viewModel = trackerViewModel,
+                        onNavigateToSchedule = { currentTab = WorkPayDestination.SCHEDULE },
                         onNavigateToJobs = { currentTab = WorkPayDestination.JOBS }
                     )
                 }
@@ -155,6 +173,5 @@ private data class LockscreenSyncSnapshot(
     val enabled: Boolean,
     val today: String,
     val shifts: List<com.workpay.offline.domain.model.Shift>,
-    val jobsById: Map<Long, com.workpay.offline.domain.model.Job>,
-    val activeShift: com.workpay.offline.domain.model.ActiveShiftState?
+    val jobsById: Map<Long, com.workpay.offline.domain.model.Job>
 )
