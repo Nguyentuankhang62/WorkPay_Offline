@@ -1,0 +1,19 @@
+{
+  "name": "WorkPay Offline",
+  "short_name": "WorkPay",
+  "description": "Quan ly lich lam viec, lich hoc va tinh luong offline tren moi thiet bi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F6F4",
+  "theme_color": "#0A6B4C",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

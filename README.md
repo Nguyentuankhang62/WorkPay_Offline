@@ -110,3 +110,24 @@ Cài đặt trực tiếp lên điện thoại đang kết nối qua ADB (USB De
 ```powershell
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+---
+
+## Phiên bản Web Offline (PWA) cho các hệ điều hành khác
+
+Ngoài ứng dụng Android gốc, dự án còn có phiên bản **Web Offline (PWA)** tại thư mục `web-pwa/` để chạy trên **iOS, Windows, macOS và Linux** thông qua trình duyệt hoặc cài đặt ra màn hình chính (Add to Home Screen).
+
+### Đặc điểm của bản Web Offline
+- **Chạy hoàn toàn cục bộ trên trình duyệt:** dữ liệu được lưu trong `IndexedDB` (có dự phòng `localStorage`) và tài nguyên được cache sẵn qua Service Worker (`web-pwa/sw.js`) để mở lại được khi mất mạng.
+- **Đầy đủ các chức năng cốt lõi:** 4 tab (`Hôm nay`, `Xếp lịch`, `Bảng lương`, `Công việc`), mẫu ca tự điền, phụ cấp tự động theo khung giờ, lặp lại theo tuần khi tạo hoặc sửa, phát hiện trùng lịch (gồm ca qua nửa đêm), dự kiến lương tháng, tùy biến giao diện và tạo ảnh lịch tuần cho màn hình khóa.
+- **Tương thích dữ liệu với bản Android:** hỗ trợ xuất và khôi phục file sao lưu JSON (`schemaVersion` 1 và 2) cùng file bảng công CSV (UTF-8 BOM).
+
+### Cách chạy và kiểm thử bản Web Offline
+```powershell
+# Chạy unit test cho logic tính lương, trùng lịch và sao lưu của bản Web
+node --test web-pwa/logic.test.mjs
+
+# Mở server tĩnh cục bộ để chạy hoặc cài đặt PWA trên trình duyệt
+python -m http.server 8080 --directory web-pwa
+```
+Sau khi mở `http://localhost:8080` trên trình duyệt, bạn có thể dùng ngay hoặc chọn **Thêm vào màn hình chính / Cài đặt ứng dụng** để sử dụng như ứng dụng độc lập.
