@@ -7,6 +7,10 @@ import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.backup.CsvExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
+import com.workpay.offline.domain.model.AppAppearanceConfig
+import com.workpay.offline.domain.model.AppColorPreset
+import com.workpay.offline.domain.model.AppIconStyle
+import com.workpay.offline.domain.model.AppThemeMode
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftTemplate
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +28,7 @@ data class JobsUiState(
     val templatesByJobId: Map<Long, List<ShiftTemplate>> = emptyMap(),
     val biometricEnabled: Boolean = false,
     val lockscreenScheduleEnabled: Boolean = false,
+    val appearance: AppAppearanceConfig = AppAppearanceConfig(),
     val pendingRestorePayload: BackupPayload? = null,
     val statusMessage: String? = null
 )
@@ -44,9 +49,9 @@ class JobsViewModel(
         repository.observeAllJobs(),
         repository.observeAllTemplates(),
         prefs.biometricPayrollEnabledFlow,
-        prefs.lockscreenScheduleEnabledFlow,
+        combine(prefs.lockscreenScheduleEnabledFlow, prefs.appearanceConfigFlow) { l, a -> l to a },
         combine(pendingRestoreFlow, statusMessageFlow) { a, b -> a to b }
-    ) { allJobs, templates, biometricEnabled, lockscreenEnabled, (pendingRestore, message) ->
+    ) { allJobs, templates, biometricEnabled, (lockscreenEnabled, appearance), (pendingRestore, message) ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
             activePersonalItems = allJobs.filter { it.isActive && !it.isPaid },
@@ -54,6 +59,7 @@ class JobsViewModel(
             templatesByJobId = templates.groupBy { it.jobId },
             biometricEnabled = biometricEnabled,
             lockscreenScheduleEnabled = lockscreenEnabled,
+            appearance = appearance,
             pendingRestorePayload = pendingRestore,
             statusMessage = message
         )
@@ -145,11 +151,23 @@ class JobsViewModel(
         viewModelScope.launch {
             prefs.setLockscreenScheduleEnabled(enabled)
             statusMessageFlow.value = if (enabled) {
-                "Đã bật ghim lịch hôm nay lên màn hình khóa."
+                "Đã bật ghim lịch hôm nay và ngày mai lên thanh thông báo."
             } else {
-                "Đã tắt lịch trên màn hình khóa."
+                "Đã tắt lịch trên thanh thông báo."
             }
         }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { prefs.setThemeMode(mode) }
+    }
+
+    fun setColorPreset(preset: AppColorPreset) {
+        viewModelScope.launch { prefs.setColorPreset(preset) }
+    }
+
+    fun setIconStyle(style: AppIconStyle) {
+        viewModelScope.launch { prefs.setIconStyle(style) }
     }
 
     suspend fun buildBackupJson(): String {

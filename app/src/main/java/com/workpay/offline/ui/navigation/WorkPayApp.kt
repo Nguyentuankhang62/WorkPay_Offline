@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import java.time.LocalDate
 
 /**
- * Khung điều hướng 4 Tab chuẩn Design System v1.1 của ứng dụng WorkPay Offline.
+ * Khung điều hướng 4 Tab chuẩn Design System v1.2 của ứng dụng WorkPay Offline.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -63,7 +63,6 @@ fun WorkPayApp(container: AppContainer) {
     var resumeTick by remember { mutableIntStateOf(0) }
     val resumeTickFlow = remember { MutableStateFlow(0) }
 
-    // Khi người dùng vừa bật quyền thông báo từ Cài đặt Samsung quay về app, tự động đăng ngay lịch lên màn hình khóa
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
@@ -79,15 +78,22 @@ fun WorkPayApp(container: AppContainer) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Quan sát đủ khung tuần (T.2..CN) + Ngày mai để đồng bộ Thông báo (Nay và Mai) + Widget Tuần (7 ngày)
     LaunchedEffect(container) {
-        observedTodayFlow.flatMapLatest { today ->
+        observedTodayFlow.flatMapLatest { todayStr ->
+            val today = runCatching { LocalDate.parse(todayStr) }.getOrElse { LocalDate.now() }
+            val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+            val sunday = monday.plusDays(6)
+            val rangeStart = minOf(monday, today).toString()
+            val rangeEnd = maxOf(sunday, today.plusDays(1)).toString()
+
             combine(
                 container.preferencesRepository.lockscreenScheduleEnabledFlow,
                 container.repository.observeAllJobs(),
-                container.repository.observeShiftsInRange(today, today),
+                container.repository.observeShiftsInRange(rangeStart, rangeEnd),
                 resumeTickFlow
             ) { enabled, jobs, shifts, _ ->
-                LockscreenSyncSnapshot(enabled, today, shifts, jobs.associateBy { it.id })
+                LockscreenSyncSnapshot(enabled, todayStr, shifts, jobs.associateBy { it.id })
             }
         }.collectLatest { snapshot ->
             val currentSysToday = LocalDate.now().toString()
@@ -98,7 +104,7 @@ fun WorkPayApp(container: AppContainer) {
                     context = appContext,
                     enabled = snapshot.enabled,
                     todayDate = snapshot.today,
-                    todayShifts = snapshot.shifts,
+                    shiftsInWindow = snapshot.shifts,
                     jobsById = snapshot.jobsById
                 )
             }
@@ -118,7 +124,7 @@ fun WorkPayApp(container: AppContainer) {
                         onClick = { currentTab = destination },
                         icon = {
                             Icon(
-                                imageVector = destination.icon,
+                                imageVector = destination.currentIcon(),
                                 contentDescription = destination.title
                             )
                         },

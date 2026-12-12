@@ -58,16 +58,17 @@ class PayrollViewModel(
     val uiState: StateFlow<PayrollUiState> = combine(
         selectedMonthFlow,
         prefs.biometricPayrollEnabledFlow,
-        repository.observeAllJobs(),
+        combine(repository.observeAllJobs(), repository.observeAllTemplates()) { j, t -> j to t },
         monthShiftsFlow,
         combine(monthAdjustmentsFlow, bannerFlow) { a, b -> a to b }
-    ) { ym, bioEnabled, allJobs, shifts, (adjustments, banner) ->
+    ) { ym, bioEnabled, (allJobs, templates), shifts, (adjustments, banner) ->
         val ymStr = ym.toString()
         val report = PayrollCalculator.calculateMonthlyReport(
             yearMonth = ymStr,
             jobs = allJobs,
             shifts = shifts,
-            adjustments = adjustments
+            adjustments = adjustments,
+            shiftTemplates = templates
         )
         val cycleStr = "Chu kỳ: 01/%02d/%04d – %02d/%02d/%04d".format(
             ym.monthValue, ym.year,

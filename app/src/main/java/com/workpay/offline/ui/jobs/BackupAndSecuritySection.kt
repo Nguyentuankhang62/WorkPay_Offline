@@ -4,16 +4,24 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,9 +39,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workpay.offline.domain.model.AppColorPreset
+import com.workpay.offline.domain.model.AppIconStyle
+import com.workpay.offline.domain.model.AppThemeMode
 import com.workpay.offline.notification.LockscreenScheduleNotifier
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.WorkPayIcons
@@ -50,6 +63,7 @@ import java.time.YearMonth
 /**
  * Khối Bảo mật cục bộ, Lịch màn hình khóa One UI 8.5 & Sao lưu dữ liệu qua SAF.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -140,7 +154,98 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        Text("Bảo mật & Màn hình khóa", style = MaterialTheme.typography.titleLarge)
+        Text("Giao diện, màu nền và biểu tượng", style = MaterialTheme.typography.titleLarge)
+        Surface(
+            shape = WorkPayShapes.card,
+            color = MaterialTheme.colorScheme.surface,
+            border = WorkPayBorders.subtleCardBorder(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(WorkPaySpacing.md),
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = WorkPayIcons.Palette,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Chế độ Sáng / Tối", style = MaterialTheme.typography.titleMedium)
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                ) {
+                    AppThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.appearance.themeMode == mode,
+                            onClick = { viewModel.setThemeMode(mode) },
+                            label = { Text(mode.label, maxLines = 1) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                Text("Màu chủ đạo và màu nền", style = MaterialTheme.typography.titleMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                ) {
+                    AppColorPreset.entries.forEach { preset ->
+                        val isChosen = state.appearance.colorPreset == preset
+                        Surface(
+                            shape = WorkPayShapes.chip,
+                            color = if (isChosen) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .clip(WorkPayShapes.chip)
+                                .clickable { viewModel.setColorPreset(preset) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(preset.primaryHex))
+                                        .border(
+                                            width = if (isChosen) 2.dp else 0.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = CircleShape
+                                        )
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(preset.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                Text("Phong cách biểu tượng (Icon)", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    AppIconStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = state.appearance.iconStyle == style,
+                            onClick = { viewModel.setIconStyle(style) },
+                            label = { Text(style.label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Text("Bảo mật và Màn hình khóa", style = MaterialTheme.typography.titleLarge)
         Surface(
             shape = WorkPayShapes.card,
             color = MaterialTheme.colorScheme.surface,
@@ -186,9 +291,9 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Ghim lịch hôm nay lên màn hình khóa", style = MaterialTheme.typography.titleMedium)
+                        Text("Ghim lịch hôm nay và ngày mai lên thông báo", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Hiện giờ làm & lịch học hôm nay (ẩn tiền lương), kèm hỗ trợ Widget ngoài màn hình",
+                            "Thanh thông báo hiện lịch nay và mai; để hiện khung 1 tuần đè lên ảnh nền màn hình khóa hãy thêm Widget 'Lịch tuần • WorkPay'",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -220,7 +325,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
             }
         }
 
-        Text("Sao lưu & Xuất đối chiếu", style = MaterialTheme.typography.titleLarge)
+        Text("Sao lưu và Xuất đối chiếu", style = MaterialTheme.typography.titleLarge)
         Surface(
             shape = WorkPayShapes.card,
             color = MaterialTheme.colorScheme.surface,
@@ -300,7 +405,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
             },
             confirmButton = {
                 Button(onClick = { viewModel.confirmRestore() }) {
-                    Text("Ghi đè & Khôi phục")
+                    Text("Ghi đè và Khôi phục")
                 }
             },
             dismissButton = {

@@ -1,0 +1,33 @@
+package com.workpay.offline.domain.model
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("Theo hệ thống"),
+    LIGHT("Giao diện Sáng"),
+    DARK("Giao diện Tối")
+}
+
+enum class AppColorPreset(
+    val label: String,
+    val primaryHex: Long,
+    val lightBackgroundHex: Long,
+    val darkBackgroundHex: Long
+) {
+    EMERALD("Xanh Ngọc", 0xFF0A6B4C, 0xFFF3F6F4, 0xFF0E1311),
+    OCEAN_BLUE("Xanh Dương", 0xFF1D4ED8, 0xFFF2F6FC, 0xFF0D121C),
+    ROYAL_PURPLE("Tím Hoàng Gia", 0xFF6D28D9, 0xFFF6F3FC, 0xFF120E1B),
+    AMBER_SUNSET("Cam Hổ Phách", 0xFFB45309, 0xFFFCF7F0, 0xFF19130D),
+    CORAL_ROSE("Hồng San Hô", 0xFFBE185D, 0xFFFCF3F7, 0xFF1A0E14),
+    SLATE_MINIMAL("Xám Tối Giản", 0xFF334155, 0xFFF4F6F8, 0xFF101317)
+}
+
+enum class AppIconStyle(val label: String) {
+    ROUNDED("Bo tròn"),
+    OUTLINED("Nét mảnh"),
+    FILLED("Đậm nét")
+}
+
+data class AppAppearanceConfig(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val colorPreset: AppColorPreset = AppColorPreset.EMERALD,
+    val iconStyle: AppIconStyle = AppIconStyle.ROUNDED
+)

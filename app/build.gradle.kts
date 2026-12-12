@@ -12,8 +12,8 @@ android {
         applicationId = "com.workpay.offline"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -77,8 +77,9 @@ dependencies {
     // Preferences DataStore phục vụ cơ chế chấm công Timestamp Diffing 0% pin ngầm
     implementation(libs.androidx.datastore.preferences)
 
-    // Khóa sinh trắc học bảo vệ bảng lương cá nhân
+    // Khóa sinh trắc học bảo vệ bảng lương cá nhân (ép fragment 1.5.7 để sửa lỗi requestCode 16-bit khi mở SAF/Quyền)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

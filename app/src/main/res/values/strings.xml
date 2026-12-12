@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WorkPay Offline</string>
-    <string name="widget_today_desc">Hiển thị nhanh lịch làm việc &amp; lịch học hôm nay (ẩn tiền lương, 0% pin ngầm)</string>
+    <string name="widget_today_desc">Hiển thị nhanh lịch làm việc và lịch học hôm nay (ẩn tiền lương, 0% pin ngầm)</string>
+    <string name="widget_week_desc">Khung lịch 1 tuần (T.2 đến CN) trong suốt đè lên ảnh nền màn hình khóa hoặc màn hình chính</string>
 </resources>

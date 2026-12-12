@@ -7,8 +7,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.workpay.offline.domain.model.ActiveShiftState
+import com.workpay.offline.domain.model.AppAppearanceConfig
+import com.workpay.offline.domain.model.AppColorPreset
+import com.workpay.offline.domain.model.AppIconStyle
+import com.workpay.offline.domain.model.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -33,6 +38,9 @@ class UserPreferencesRepository(context: Context) {
         val ACTIVE_PLANNED_SHIFT_ID = longPreferencesKey("active_planned_shift_id")
         val BIOMETRIC_PAYROLL_ENABLED = booleanPreferencesKey("biometric_payroll_enabled")
         val LOCKSCREEN_SCHEDULE_ENABLED = booleanPreferencesKey("lockscreen_schedule_enabled")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val COLOR_PRESET = stringPreferencesKey("color_preset")
+        val ICON_STYLE = stringPreferencesKey("icon_style")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -64,6 +72,19 @@ class UserPreferencesRepository(context: Context) {
 
     val lockscreenScheduleEnabledFlow: Flow<Boolean> = safeData.map { prefs ->
         prefs[Keys.LOCKSCREEN_SCHEDULE_ENABLED] ?: false
+    }
+
+    val appearanceConfigFlow: Flow<AppAppearanceConfig> = safeData.map { prefs ->
+        val mode = prefs[Keys.THEME_MODE]?.let { name ->
+            runCatching { AppThemeMode.valueOf(name) }.getOrNull()
+        } ?: AppThemeMode.SYSTEM
+        val preset = prefs[Keys.COLOR_PRESET]?.let { name ->
+            runCatching { AppColorPreset.valueOf(name) }.getOrNull()
+        } ?: AppColorPreset.EMERALD
+        val icon = prefs[Keys.ICON_STYLE]?.let { name ->
+            runCatching { AppIconStyle.valueOf(name) }.getOrNull()
+        } ?: AppIconStyle.ROUNDED
+        AppAppearanceConfig(themeMode = mode, colorPreset = preset, iconStyle = icon)
     }
 
     suspend fun startShift(
@@ -100,6 +121,18 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { prefs ->
             prefs[Keys.LOCKSCREEN_SCHEDULE_ENABLED] = enabled
         }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        dataStore.edit { prefs -> prefs[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setColorPreset(preset: AppColorPreset) {
+        dataStore.edit { prefs -> prefs[Keys.COLOR_PRESET] = preset.name }
+    }
+
+    suspend fun setIconStyle(style: AppIconStyle) {
+        dataStore.edit { prefs -> prefs[Keys.ICON_STYLE] = style.name }
     }
 
     suspend fun getLockscreenSnapshotOnce(): Pair<Boolean, ActiveShiftState?> {
