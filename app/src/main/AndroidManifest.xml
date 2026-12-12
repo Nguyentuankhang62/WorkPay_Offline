@@ -10,7 +10,7 @@
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
-    <!-- Quyền hiển thị thông báo tĩnh lịch làm & học hôm nay trên màn hình khóa (tùy chọn do người dùng bật) -->
+    <!-- Quyền hiển thị thông báo tĩnh lịch làm & học hôm nay trên màn hình khóa -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -41,6 +41,18 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.WorkPayTodayWidgetProvider"
+            android:exported="true"
+            android:label="Lịch hôm nay • WorkPay">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/workpay_today_widget_info" />
         </receiver>
 
     </application>

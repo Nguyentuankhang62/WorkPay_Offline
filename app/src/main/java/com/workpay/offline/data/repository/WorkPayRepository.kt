@@ -1,15 +1,19 @@
 package com.workpay.offline.data.repository
 
 import androidx.room.withTransaction
+import com.workpay.offline.data.backup.BackupPayload
+import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.db.AppDatabase
 import com.workpay.offline.data.db.JobEntity
 import com.workpay.offline.data.db.MonthlyAdjustmentEntity
 import com.workpay.offline.data.db.ShiftEntity
+import com.workpay.offline.data.db.ShiftTemplateEntity
 import com.workpay.offline.domain.logic.ConflictDetector
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
+import com.workpay.offline.domain.model.ShiftTemplate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -22,12 +26,16 @@ class WorkPayRepository(private val db: AppDatabase) {
     private val jobDao = db.jobDao()
     private val shiftDao = db.shiftDao()
     private val adjustmentDao = db.monthlyAdjustmentDao()
+    private val templateDao = db.shiftTemplateDao()
 
     fun observeAllJobs(): Flow<List<Job>> =
         jobDao.observeAllJobs().map { list -> list.map { it.toDomain() } }
 
     fun observeActivePaidJobs(): Flow<List<Job>> =
         jobDao.observeActivePaidJobs().map { list -> list.map { it.toDomain() } }
+
+    fun observeAllTemplates(): Flow<List<ShiftTemplate>> =
+        templateDao.observeAllTemplates().map { list -> list.map { it.toDomain() } }
 
     fun observeShiftsInRange(startDate: String, endDate: String): Flow<List<Shift>> =
         shiftDao.observeShiftsInRange(startDate, endDate).map { list -> list.map { it.toDomain() } }
@@ -44,15 +52,15 @@ class WorkPayRepository(private val db: AppDatabase) {
     suspend fun getAdjustmentsForMonthOnce(yearMonth: String): List<MonthlyAdjustment> =
         adjustmentDao.getAdjustmentsForMonthOnce(yearMonth).map { it.toDomain() }
 
-    /**
-     * Lưu mới hoặc cập nhật công việc.
-     * Nếu thay đổi mức lương giờ của công việc đã tồn tại:
-     * - Cập nhật đơn giá dự kiến cho các ca PLANNED chưa chốt.
-     * - Giữ nguyên tuyệt đối đơn giá snapshot của các ca COMPLETED trong quá khứ.
-     */
     suspend fun saveJob(job: Job): Long {
         val sanitizedRate = if (job.isPaid) job.hourlyRate.coerceAtLeast(0L) else 0L
-        val entity = JobEntity.fromDomain(job.copy(hourlyRate = sanitizedRate))
+        val sanitizedAllowance = if (job.isPaid) job.allowanceAmount.coerceAtLeast(0L) else 0L
+        val entity = JobEntity.fromDomain(
+            job.copy(
+                hourlyRate = sanitizedRate,
+                allowanceAmount = sanitizedAllowance
+            )
+        )
         return db.withTransaction {
             if (entity.id == 0L) {
                 jobDao.insertJob(entity)
@@ -88,9 +96,17 @@ class WorkPayRepository(private val db: AppDatabase) {
         }
     }
 
-    /**
-     * Kiểm tra trùng lịch trong vùng 3 ngày lân cận [D-1, D, D+1] để bắt cả ca trong ngày lẫn lịch qua đêm.
-     */
+    suspend fun saveShiftTemplate(template: ShiftTemplate): Long {
+        if (template.name.trim().isEmpty() || template.endMinuteOfDay <= template.startMinuteOfDay) {
+            return 0L
+        }
+        return templateDao.insertTemplate(ShiftTemplateEntity.fromDomain(template))
+    }
+
+    suspend fun deleteShiftTemplate(templateId: Long) {
+        templateDao.deleteTemplateById(templateId)
+    }
+
     suspend fun checkConflicts(
         date: String,
         startMinute: Int,
@@ -143,31 +159,32 @@ class WorkPayRepository(private val db: AppDatabase) {
         adjustmentDao.deleteAdjustmentById(id)
     }
 
-    suspend fun exportAllSnapshot(): Triple<List<Job>, List<Shift>, List<MonthlyAdjustment>> {
+    suspend fun exportBackupPayload(): BackupPayload {
         return db.withTransaction {
-            val jobs = jobDao.getAllJobsOnce().map { it.toDomain() }
-            val shifts = shiftDao.getAllShiftsOnce().map { it.toDomain() }
-            val adjustments = adjustmentDao.getAllAdjustmentsOnce().map { it.toDomain() }
-            Triple(jobs, shifts, adjustments)
+            BackupPayload(
+                schemaVersion = BackupSerializer.CURRENT_SCHEMA_VERSION,
+                exportedAtEpochMillis = System.currentTimeMillis(),
+                jobs = jobDao.getAllJobsOnce().map { it.toDomain() },
+                shifts = shiftDao.getAllShiftsOnce().map { it.toDomain() },
+                monthlyAdjustments = adjustmentDao.getAllAdjustmentsOnce().map { it.toDomain() },
+                shiftTemplates = templateDao.getAllTemplatesOnce().map { it.toDomain() }
+            )
         }
     }
 
-    /**
-     * Khôi phục toàn bộ bản sao lưu trong một Transaction nguyên tử (xóa bảng con trước bảng cha để tuân thủ khóa ngoại).
-     */
-    suspend fun restoreAllSnapshot(
-        jobs: List<Job>,
-        shifts: List<Shift>,
-        adjustments: List<MonthlyAdjustment>
-    ) {
+    suspend fun restoreBackupPayload(payload: BackupPayload) {
         db.withTransaction {
+            templateDao.deleteAllTemplates()
             adjustmentDao.deleteAllAdjustments()
             shiftDao.deleteAllShifts()
             jobDao.deleteAllJobs()
 
-            jobDao.insertJobs(jobs.map { JobEntity.fromDomain(it) })
-            shiftDao.insertShifts(shifts.map { ShiftEntity.fromDomain(it) })
-            adjustmentDao.insertAdjustments(adjustments.map { MonthlyAdjustmentEntity.fromDomain(it) })
+            jobDao.insertJobs(payload.jobs.map { JobEntity.fromDomain(it) })
+            shiftDao.insertShifts(payload.shifts.map { ShiftEntity.fromDomain(it) })
+            adjustmentDao.insertAdjustments(payload.monthlyAdjustments.map { MonthlyAdjustmentEntity.fromDomain(it) })
+            if (payload.shiftTemplates.isNotEmpty()) {
+                templateDao.insertTemplates(payload.shiftTemplates.map { ShiftTemplateEntity.fromDomain(it) })
+            }
         }
     }
 }

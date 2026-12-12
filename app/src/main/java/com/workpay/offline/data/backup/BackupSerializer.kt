@@ -4,6 +4,7 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.domain.model.ShiftTemplate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -14,12 +15,13 @@ data class BackupPayload(
     val exportedAtEpochMillis: Long,
     val jobs: List<Job>,
     val shifts: List<Shift>,
-    val monthlyAdjustments: List<MonthlyAdjustment>
+    val monthlyAdjustments: List<MonthlyAdjustment>,
+    val shiftTemplates: List<ShiftTemplate> = emptyList()
 )
 
 /**
- * Đóng gói và khôi phục bản sao lưu JSON bằng org.json tích hợp sẵn trong Android SDK (0 KB thư viện phụ).
- * Kiểm tra chặt chẽ toàn vẹn khóa ngoại và giới hạn giờ trước khi cho phép nạp vào Room.
+ * Đóng gói và khôi phục bản sao lưu JSON bằng org.json tích hợp sẵn trong Android SDK.
+ * Hỗ trợ tương thích ngược cả bản sao lưu v1.0 và v1.1 (schemaVersion = 2).
  */
 object BackupSerializer {
 
@@ -80,6 +82,23 @@ object BackupSerializer {
             )
         }
         root.put("monthlyAdjustments", adjArray)
+
+        if (payload.shiftTemplates.isNotEmpty() || payload.schemaVersion >= 2) {
+            val tplArray = JSONArray()
+            payload.shiftTemplates.forEach { tpl ->
+                tplArray.put(
+                    JSONObject().apply {
+                        put("id", tpl.id)
+                        put("jobId", tpl.jobId)
+                        put("name", tpl.name)
+                        put("startMinuteOfDay", tpl.startMinuteOfDay)
+                        put("endMinuteOfDay", tpl.endMinuteOfDay)
+                        put("defaultAllowance", tpl.defaultAllowance)
+                    }
+                )
+            }
+            root.put("shiftTemplates", tplArray)
+        }
 
         return root.toString(2)
     }
@@ -153,7 +172,7 @@ object BackupSerializer {
             }
 
             val multiplier = obj.optDouble("multiplier", 1.0)
-            require(multiplier > 0.0 && !multiplier.isNaN()) { "Hệ số lương không hợp lệ." }
+            require(multiplier.isFinite() && multiplier > 0.0) { "Hệ số lương không hợp lệ." }
 
             val statusStr = obj.getString("status")
             val status = runCatching { ShiftStatus.valueOf(statusStr) }.getOrElse {
@@ -198,12 +217,37 @@ object BackupSerializer {
             )
         }
 
+        val tplJson = root.optJSONArray("shiftTemplates") ?: JSONArray()
+        val templates = ArrayList<ShiftTemplate>(tplJson.length())
+        for (i in 0 until tplJson.length()) {
+            val obj = tplJson.getJSONObject(i)
+            val id = obj.getLong("id")
+            val jobId = obj.getLong("jobId")
+            require(jobId in jobIds) { "Ca mẫu (id=$id) tham chiếu jobId=$jobId không tồn tại." }
+            val startMin = obj.getInt("startMinuteOfDay")
+            val endMin = obj.getInt("endMinuteOfDay")
+            require(startMin in 0..1439 && endMin in (startMin + 1)..2879) {
+                "Khung giờ ca mẫu không hợp lệ ($startMin..$endMin)."
+            }
+            templates.add(
+                ShiftTemplate(
+                    id = id,
+                    jobId = jobId,
+                    name = obj.getString("name").trim(),
+                    startMinuteOfDay = startMin,
+                    endMinuteOfDay = endMin,
+                    defaultAllowance = obj.optLong("defaultAllowance", 0L).coerceAtLeast(0L)
+                )
+            )
+        }
+
         return BackupPayload(
             schemaVersion = version,
             exportedAtEpochMillis = exportedAt,
             jobs = jobs,
             shifts = shifts,
-            monthlyAdjustments = adjustments
+            monthlyAdjustments = adjustments,
+            shiftTemplates = templates
         )
     }
 }

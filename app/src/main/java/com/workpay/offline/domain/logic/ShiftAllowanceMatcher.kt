@@ -1,10 +1,11 @@
 package com.workpay.offline.domain.logic
 
 import com.workpay.offline.domain.model.Job
+import com.workpay.offline.domain.model.ShiftTemplate
 
 /**
- * Tự động kiểm tra xem ca làm có rơi vào khung giờ được hưởng phụ cấp cố định của Công việc hay không.
- * Ví dụ: Ca sáng (giờ bắt đầu nằm trong [05:00, 12:00)) tự động cộng phụ cấp +20.000đ/ca.
+ * Tự động kiểm tra xem ca làm có rơi vào khung giờ được hưởng phụ cấp cố định của Công việc hay không,
+ * đồng thời kết hợp phụ cấp của nút Ca mẫu (ShiftTemplate) nếu người dùng bấm chọn nhanh ca mẫu.
  */
 object ShiftAllowanceMatcher {
 
@@ -20,5 +21,17 @@ object ShiftAllowanceMatcher {
             else -> normalizedStart >= winStart || normalizedStart < winEnd
         }
         return if (matches) job.allowanceAmount else 0L
+    }
+
+    fun resolveEffectiveAllowance(
+        job: Job,
+        startMinuteOfDay: Int,
+        appliedTemplate: ShiftTemplate? = null
+    ): Long {
+        if (!job.isPaid) return 0L
+        if (appliedTemplate != null && appliedTemplate.defaultAllowance > 0L) {
+            return appliedTemplate.defaultAllowance
+        }
+        return computeAutoAllowance(job, startMinuteOfDay)
     }
 }

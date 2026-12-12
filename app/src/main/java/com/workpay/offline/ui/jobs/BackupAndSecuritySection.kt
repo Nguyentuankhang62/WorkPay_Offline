@@ -14,13 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +38,9 @@ import com.workpay.offline.notification.LockscreenScheduleNotifier
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.WorkPayIcons
 import com.workpay.offline.ui.payroll.BiometricAuthHelper
+import com.workpay.offline.ui.theme.WorkPayBorders
+import com.workpay.offline.ui.theme.WorkPayShapes
+import com.workpay.offline.ui.theme.WorkPaySpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,7 +48,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Khối Bảo mật cục bộ, Lịch màn hình khóa 0% pin ngầm & Sao lưu dữ liệu qua SAF.
+ * Khối Bảo mật cục bộ, Lịch màn hình khóa One UI 8.5 & Sao lưu dữ liệu qua SAF.
  */
 @Composable
 fun BackupAndSecuritySection(viewModel: JobsViewModel) {
@@ -55,28 +57,25 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     val scope = rememberCoroutineScope()
 
     var csvExportMonth by remember { mutableStateOf(YearMonth.now()) }
-    var pendingJsonOut by remember { mutableStateOf<String?>(null) }
-    var pendingCsvOut by remember { mutableStateOf<String?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
+        if (granted && LockscreenScheduleNotifier.areSystemNotificationsEnabled(context)) {
             viewModel.setLockscreenScheduleEnabled(true)
         } else {
-            viewModel.setLockscreenScheduleEnabled(false)
-            viewModel.postStatusMessage("Cần cấp quyền Thông báo để hiển thị lịch trên màn hình khóa.")
+            LockscreenScheduleNotifier.openAppNotificationSettings(context)
+            viewModel.postStatusMessage("Hãy bật 'Cho phép thông báo' và hiển thị trên Màn hình khóa trong cài đặt vừa mở.")
         }
     }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val json = pendingJsonOut
-        pendingJsonOut = null
-        if (uri != null && json != null) {
+        if (uri != null) {
             scope.launch {
                 val res = runCatching {
+                    val json = viewModel.buildBackupJson()
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
                             stream.write(json.toByteArray(Charsets.UTF_8))
@@ -85,7 +84,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                 }
                 viewModel.postStatusMessage(
                     res.fold(
-                        onSuccess = { "Đã xuất bản sao lưu JSON an toàn!" },
+                        onSuccess = { "Đã xuất bản sao lưu JSON thành công!" },
                         onFailure = { "Lỗi xuất JSON: ${it.message}" }
                     )
                 )
@@ -117,11 +116,11 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        val csv = pendingCsvOut
-        pendingCsvOut = null
-        if (uri != null && csv != null) {
+        if (uri != null) {
             scope.launch {
+                val targetMonth = csvExportMonth
                 val res = runCatching {
+                    val csv = viewModel.buildMonthlyCsv(targetMonth)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
                             stream.write(csv.toByteArray(Charsets.UTF_8))
@@ -138,20 +137,21 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        HorizontalDivider()
+    Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        Text("Bảo mật & Tiện ích cục bộ", style = MaterialTheme.typography.titleMedium)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        Text("Bảo mật & Màn hình khóa", style = MaterialTheme.typography.titleLarge)
+        Surface(
+            shape = WorkPayShapes.card,
+            color = MaterialTheme.colorScheme.surface,
+            border = WorkPayBorders.subtleCardBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(WorkPaySpacing.md),
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,12 +159,9 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Khóa sinh trắc học Bảng lương", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Khóa sinh trắc học Bảng lương",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Yêu cầu vân tay / khuôn mặt / mã PIN khi mở tab Bảng lương",
+                            "Yêu cầu vân tay / khuôn mặt khi mở tab Bảng lương",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -173,9 +170,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                         checked = state.biometricEnabled,
                         onCheckedChange = { wantEnable ->
                             if (wantEnable && !BiometricAuthHelper.canAuthenticate(context)) {
-                                viewModel.postStatusMessage(
-                                    "Thiết bị chưa cài đặt vân tay, khuôn mặt hoặc mã khóa màn hình."
-                                )
+                                viewModel.postStatusMessage("Thiết bị chưa cài đặt vân tay, khuôn mặt hoặc mã khóa máy.")
                             } else {
                                 viewModel.setBiometricPayrollEnabled(wantEnable)
                             }
@@ -183,7 +178,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     )
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -191,72 +186,74 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Ghim lịch hôm nay lên màn hình khóa", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Hiện lịch hôm nay trên màn hình khóa",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Chỉ hiện khung giờ làm & lịch học hôm nay (ẩn toàn bộ số tiền lương), 0% hao pin ngầm",
+                            "Hiện giờ làm & lịch học hôm nay (ẩn tiền lương), kèm hỗ trợ Widget ngoài màn hình",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = state.lockscreenScheduleEnabled,
+                        checked = state.lockscreenScheduleEnabled && LockscreenScheduleNotifier.canPostNotificationsNow(context),
                         onCheckedChange = { wantEnable ->
                             if (!wantEnable) {
                                 viewModel.setLockscreenScheduleEnabled(false)
-                            } else if (LockscreenScheduleNotifier.hasNotificationPermission(context)) {
-                                viewModel.setLockscreenScheduleEnabled(true)
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            } else if (!LockscreenScheduleNotifier.hasNotificationPermission(context) &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            ) {
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else if (!LockscreenScheduleNotifier.canPostNotificationsNow(context)) {
+                                viewModel.setLockscreenScheduleEnabled(true)
+                                LockscreenScheduleNotifier.openAppNotificationSettings(context)
                             } else {
                                 viewModel.setLockscreenScheduleEnabled(true)
                             }
                         }
                     )
                 }
+
+                TextButton(
+                    onClick = { LockscreenScheduleNotifier.openAppNotificationSettings(context) }
+                ) {
+                    Text("Mở cài đặt hiển thị thông báo trên Màn hình khóa Samsung →")
+                }
             }
         }
 
-        Text("Sao lưu & Xuất đối chiếu (100% Offline SAF)", style = MaterialTheme.typography.titleMedium)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        Text("Sao lưu & Xuất đối chiếu", style = MaterialTheme.typography.titleLarge)
+        Surface(
+            shape = WorkPayShapes.card,
+            color = MaterialTheme.colorScheme.surface,
+            border = WorkPayBorders.subtleCardBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(WorkPaySpacing.md),
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
             ) {
                 Button(
-                    onClick = {
-                        scope.launch {
-                            pendingJsonOut = viewModel.buildBackupJson()
-                            exportJsonLauncher.launch("workpay_backup_${LocalDate.now()}.json")
-                        }
-                    },
+                    onClick = { exportJsonLauncher.launch("workpay_backup_${LocalDate.now()}.json") },
+                    shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Xuất dữ liệu sao lưu (JSON)")
+                    Text("Xuất dữ liệu sao lưu (JSON)", maxLines = 1)
                 }
 
                 OutlinedButton(
-                    onClick = {
-                        importJsonLauncher.launch(arrayOf("application/json", "*/*"))
-                    },
+                    onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                    shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(WorkPayIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Khôi phục dữ liệu từ file (JSON)")
+                    Text("Khôi phục dữ liệu từ file (JSON)", maxLines = 1)
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -270,7 +267,8 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                         }
                         Text(
                             text = Formatters.formatYearMonthTitle(csvExportMonth),
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1
                         )
                         IconButton(onClick = { csvExportMonth = csvExportMonth.plusMonths(1) }) {
                             Icon(WorkPayIcons.ChevronRight, contentDescription = "Tháng sau")
@@ -279,17 +277,13 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                 }
 
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            pendingCsvOut = viewModel.buildMonthlyCsv(csvExportMonth)
-                            exportCsvLauncher.launch("bang_cong_${csvExportMonth}.csv")
-                        }
-                    },
+                    onClick = { exportCsvLauncher.launch("bang_cong_${csvExportMonth}.csv") },
+                    shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Xuất bảng công CSV (mở chuẩn trên Excel)")
+                    Text("Xuất bảng công Excel (CSV)", maxLines = 1)
                 }
             }
         }
@@ -301,7 +295,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
             title = { Text("Xác nhận khôi phục dữ liệu") },
             text = {
                 Text(
-                    "Bản sao lưu chứa ${payload.jobs.size} mục công việc/lịch, ${payload.shifts.size} ca và ${payload.monthlyAdjustments.size} khoản điều chỉnh tháng.\n\nToàn bộ dữ liệu hiện tại trên máy sẽ được thay thế bằng bản sao lưu này. Bạn chắc chắn muốn tiếp tục?"
+                    "Bản sao lưu chứa ${payload.jobs.size} danh mục, ${payload.shifts.size} ca, ${payload.shiftTemplates.size} ca mẫu và ${payload.monthlyAdjustments.size} khoản tháng.\n\nDữ liệu hiện tại sẽ được thay thế bằng bản sao lưu này. Tiếp tục?"
                 )
             },
             confirmButton = {

@@ -12,7 +12,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         JobEntity::class,
         ShiftEntity::class,
-        MonthlyAdjustmentEntity::class
+        MonthlyAdjustmentEntity::class,
+        ShiftTemplateEntity::class
     ],
     version = 2,
     exportSchema = false
@@ -22,18 +23,35 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun jobDao(): JobDao
     abstract fun shiftDao(): ShiftDao
     abstract fun monthlyAdjustmentDao(): MonthlyAdjustmentDao
+    abstract fun shiftTemplateDao(): ShiftTemplateDao
 
     companion object {
         private const val DB_NAME = "workpay_offline.db"
 
         /**
-         * Nâng cấp an toàn từ v1.0 lên v1.1: Bổ sung 3 cột phụ cấp ca tự động mà không mất dữ liệu cũ trên máy.
+         * Nâng cấp an toàn từ v1.0 lên v1.1:
+         * - Bổ sung 3 cột phụ cấp ca tự động vào bảng jobs.
+         * - Tạo bảng shift_templates cho các nút Ca mẫu chọn nhanh (VD: Ca 1 / Sáng 07:00-14:00).
          */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE jobs ADD COLUMN allowanceAmount INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE jobs ADD COLUMN allowanceStartMinute INTEGER NOT NULL DEFAULT 300")
                 db.execSQL("ALTER TABLE jobs ADD COLUMN allowanceEndMinute INTEGER NOT NULL DEFAULT 720")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `shift_templates` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `jobId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `startMinuteOfDay` INTEGER NOT NULL,
+                        `endMinuteOfDay` INTEGER NOT NULL,
+                        `defaultAllowance` INTEGER NOT NULL,
+                        FOREIGN KEY(`jobId`) REFERENCES `jobs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shift_templates_jobId` ON `shift_templates` (`jobId`)")
             }
         }
 

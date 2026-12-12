@@ -8,6 +8,7 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.domain.model.ShiftTemplate
 
 /**
  * Bảng lưu công việc tính lương (isPaid = true) hoặc mục lịch bận không lương (isPaid = false).
@@ -155,6 +156,51 @@ data class MonthlyAdjustmentEntity(
             yearMonth = adjustment.yearMonth,
             title = adjustment.title.trim(),
             amount = adjustment.amount
+        )
+    }
+}
+
+/**
+ * Bảng lưu các nút Ca mẫu chọn nhanh (VD: "Ca 1 / Sáng: 07:00 – 14:00") của từng Công việc / Lịch học.
+ */
+@Entity(
+    tableName = "shift_templates",
+    foreignKeys = [
+        ForeignKey(
+            entity = JobEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["jobId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["jobId"])]
+)
+data class ShiftTemplateEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val jobId: Long,
+    val name: String,
+    val startMinuteOfDay: Int,
+    val endMinuteOfDay: Int,
+    val defaultAllowance: Long = 0L
+) {
+    fun toDomain(): ShiftTemplate = ShiftTemplate(
+        id = id,
+        jobId = jobId,
+        name = name,
+        startMinuteOfDay = startMinuteOfDay,
+        endMinuteOfDay = endMinuteOfDay,
+        defaultAllowance = defaultAllowance
+    )
+
+    companion object {
+        fun fromDomain(template: ShiftTemplate): ShiftTemplateEntity = ShiftTemplateEntity(
+            id = template.id,
+            jobId = template.jobId,
+            name = template.name.trim(),
+            startMinuteOfDay = template.startMinuteOfDay.coerceIn(0, 1439),
+            endMinuteOfDay = template.endMinuteOfDay.coerceIn(1, 2879),
+            defaultAllowance = template.defaultAllowance.coerceAtLeast(0L)
         )
     }
 }

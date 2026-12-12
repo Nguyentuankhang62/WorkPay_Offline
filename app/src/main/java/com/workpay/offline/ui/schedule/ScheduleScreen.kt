@@ -19,12 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workpay.offline.domain.logic.PayrollCalculator
+import com.workpay.offline.domain.logic.ShiftAllowanceMatcher
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftStatus
@@ -62,12 +61,16 @@ import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSheet
 import com.workpay.offline.ui.common.WorkPayIcons
+import com.workpay.offline.ui.theme.WorkPayBorders
+import com.workpay.offline.ui.theme.WorkPayShapes
+import com.workpay.offline.ui.theme.WorkPaySpacing
 import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * Giao diện Tab 2: Xếp lịch thông minh (Thanh tuần & Lưới tháng, thẻ PLANNED viền nét đứt + "Chốt ca này",
- * thẻ COMPLETED nền đậm đã tính tiền, lặp hàng tuần và chống trùng lịch).
+ * Giao diện Tab 2: Xếp lịch thông minh chuẩn Design System v1.1.
+ * - Tách thanh tiêu đề tháng và thanh Segmented Pill [ Theo tuần | Cả tháng ] thành 2 hàng rộng thoáng,
+ *   khắc phục triệt để lỗi ép vỡ chữ trên màn hình ~360dp.
  */
 @Composable
 fun ScheduleScreen(
@@ -89,12 +92,16 @@ fun ScheduleScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            if (state.activeSelectableJobs.isNotEmpty() || state.allJobsById.isNotEmpty()) {
+            if (state.activeSelectableJobs.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { viewModel.openCreateShiftSheet() },
+                    shape = WorkPayShapes.button,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(WorkPayIcons.Plus, contentDescription = null) },
-                    text = { Text("Xếp lịch") }
+                    text = { Text("Xếp lịch", maxLines = 1, fontWeight = FontWeight.Bold) }
                 )
             }
         }
@@ -103,48 +110,69 @@ fun ScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                start = WorkPaySpacing.md,
+                end = WorkPaySpacing.md,
+                top = WorkPaySpacing.sm,
+                bottom = WorkPaySpacing.bottomFabClearance
+            ),
+            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
         ) {
-            // Thanh điều hướng Tháng / Tuần
+            // HÀNG 1: Điều hướng Tháng/Tuần + Nút Hôm nay (Thoáng rộng, không bao giờ vỡ chữ)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { viewModel.navigatePeriod(-1) }) {
-                            Icon(WorkPayIcons.ChevronLeft, contentDescription = "Trước")
+                Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { viewModel.navigatePeriod(-1) }) {
+                                Icon(WorkPayIcons.ChevronLeft, contentDescription = "Trước")
+                            }
+                            Text(
+                                text = Formatters.formatYearMonthTitle(state.displayedMonth),
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            IconButton(onClick = { viewModel.navigatePeriod(1) }) {
+                                Icon(WorkPayIcons.ChevronRight, contentDescription = "Sau")
+                            }
                         }
-                        Text(
-                            text = Formatters.formatYearMonthTitle(state.displayedMonth),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        IconButton(onClick = { viewModel.navigatePeriod(1) }) {
-                            Icon(WorkPayIcons.ChevronRight, contentDescription = "Sau")
+
+                        Surface(
+                            shape = WorkPayShapes.chip,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = WorkPayBorders.subtleCardBorder(),
+                            modifier = Modifier
+                                .clip(WorkPayShapes.chip)
+                                .clickable { viewModel.jumpToToday() }
+                        ) {
+                            Text(
+                                text = "Hôm nay",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { viewModel.jumpToToday() }) {
-                            Text("Hôm nay")
-                        }
-                        FilterChip(
-                            selected = state.isMonthOverviewExpanded,
-                            onClick = { viewModel.toggleMonthOverview() },
-                            label = {
-                                Text(if (state.isMonthOverviewExpanded) "Lưới tháng" else "Theo tuần")
+                    // HÀNG 2: Thanh Segmented Pill [ Theo tuần | Cả tháng ] rộng 100%, căn giữa thẳng hàng
+                    ScheduleViewModeSwitcher(
+                        isMonthExpanded = state.isMonthOverviewExpanded,
+                        onSelectMonthMode = { wantMonth ->
+                            if (state.isMonthOverviewExpanded != wantMonth) {
+                                viewModel.toggleMonthOverview()
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
 
-            // Chế độ xem: Thanh chọn ngày theo tuần HOẶC Lưới tổng quan cả tháng
+            // Lịch theo tuần hoặc Lưới tổng quan tháng
             item {
                 if (state.isMonthOverviewExpanded) {
                     MonthOverviewGrid(
@@ -174,52 +202,53 @@ fun ScheduleScreen(
             state.bannerMessage?.let { msg ->
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        ),
+                        shape = WorkPayShapes.card,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xs),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { viewModel.clearBanner() }) {
-                                Text("Đóng")
+                                Text("Đóng", maxLines = 1)
                             }
                         }
                     }
                 }
             }
 
-            // Tiêu đề danh sách ca của ngày đang chọn
             item {
                 Text(
-                    text = "Lịch ngày ${Formatters.formatVietnameseDate(state.selectedDate.toString())}",
-                    style = MaterialTheme.typography.titleMedium
+                    text = Formatters.formatVietnameseDate(state.selectedDate.toString()),
+                    style = MaterialTheme.typography.titleLarge
                 )
             }
 
-            if (state.allJobsById.isEmpty()) {
+            if (state.activeSelectableJobs.isEmpty()) {
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        ),
+                    Surface(
+                        shape = WorkPayShapes.card,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = WorkPayBorders.subtleCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(WorkPaySpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
                         ) {
                             Text(
-                                text = "Hãy thêm ít nhất một Công việc hoặc Lịch học ở tab Công việc trước khi xếp lịch.",
+                                text = "Hãy thêm hoặc kích hoạt ít nhất một Công việc / Lịch học để xếp lịch.",
                                 style = MaterialTheme.typography.bodyLarge
                             )
-                            Button(onClick = onNavigateToJobs) {
+                            Button(
+                                onClick = onNavigateToJobs,
+                                shape = WorkPayShapes.button
+                            ) {
                                 Text("Mở tab Công việc")
                             }
                         }
@@ -227,28 +256,31 @@ fun ScheduleScreen(
                 }
             } else if (state.selectedDayShifts.isEmpty()) {
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ),
+                    Surface(
+                        shape = WorkPayShapes.card,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = WorkPayBorders.subtleCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
+                                .padding(WorkPaySpacing.xl),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
                         ) {
                             Text(
-                                text = "Ngày này đang trống lịch.",
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = "Ngày này đang trống lịch",
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            OutlinedButton(onClick = { viewModel.openCreateShiftSheet() }) {
-                                Icon(WorkPayIcons.Plus, contentDescription = null)
+                            OutlinedButton(
+                                onClick = { viewModel.openCreateShiftSheet() },
+                                shape = WorkPayShapes.button
+                            ) {
+                                Icon(WorkPayIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Thêm ca làm / lịch học")
+                                Text("Thêm ca làm / lịch học", maxLines = 1)
                             }
                         }
                     }
@@ -287,11 +319,12 @@ fun ScheduleScreen(
             ShiftEditorSheet(
                 mode = target.mode,
                 availableJobs = candidateJobs,
+                shiftTemplates = state.shiftTemplates,
                 initialShiftId = existing?.id ?: 0L,
                 initialJobId = existing?.jobId ?: candidateJobs.first().id,
                 initialDate = existing?.date ?: state.selectedDate.toString(),
-                initialStartMinute = existing?.startMinuteOfDay ?: (7 * 60 + 30),
-                initialEndMinute = existing?.endMinuteOfDay ?: (11 * 60 + 30),
+                initialStartMinute = existing?.startMinuteOfDay ?: (7 * 60),
+                initialEndMinute = existing?.endMinuteOfDay ?: (14 * 60),
                 initialMultiplier = existing?.multiplier ?: 1.0,
                 initialBonusAmount = existing?.bonusAmount ?: 0L,
                 initialStatus = when (target.mode) {
@@ -306,12 +339,58 @@ fun ScheduleScreen(
                         viewModel.previewWeeklyConflicts(anchor, days, weeks, s, e)
                     }
                 } else null,
+                onSaveTemplate = { tpl -> viewModel.saveShiftTemplate(tpl) },
+                onDeleteTemplate = { id -> viewModel.deleteShiftTemplate(id) },
                 onSubmit = { submission -> viewModel.saveShiftSubmission(submission) },
                 onDelete = if (existing != null && target.mode == ShiftEditorMode.SCHEDULE_EDIT) {
                     { viewModel.deleteShift(existing.id) }
                 } else null,
                 onDismiss = { viewModel.dismissSheet() }
             )
+        }
+    }
+}
+
+@Composable
+private fun ScheduleViewModeSwitcher(
+    isMonthExpanded: Boolean,
+    onSelectMonthMode: (Boolean) -> Unit
+) {
+    Surface(
+        shape = WorkPayShapes.chip,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(WorkPaySpacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xxs)
+        ) {
+            listOf(false to "Theo tuần", true to "Cả tháng").forEach { (monthMode, title) ->
+                val selected = isMonthExpanded == monthMode
+                Surface(
+                    shape = WorkPayShapes.badge,
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    shadowElevation = if (selected) 1.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(WorkPayShapes.badge)
+                        .clickable { onSelectMonthMode(monthMode) }
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -325,15 +404,16 @@ private fun WeekStripBar(
     jobsById: Map<Long, Job>,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    Surface(
+        shape = WorkPayShapes.card,
+        color = MaterialTheme.colorScheme.surface,
+        border = WorkPayBorders.subtleCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(WorkPaySpacing.xs),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             weekDays.forEach { day ->
@@ -344,7 +424,7 @@ private fun WeekStripBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(WorkPayShapes.chip)
                         .background(
                             when {
                                 isSelected -> MaterialTheme.colorScheme.primary
@@ -353,13 +433,14 @@ private fun WeekStripBar(
                             }
                         )
                         .clickable { onSelectDate(day) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = Formatters.shortDayOfWeekVi(day.dayOfWeek),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -367,6 +448,7 @@ private fun WeekStripBar(
                         text = day.dayOfMonth.toString(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurface
                     )
@@ -390,15 +472,16 @@ private fun MonthOverviewGrid(
     jobsById: Map<Long, Job>,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    Surface(
+        shape = WorkPayShapes.card,
+        color = MaterialTheme.colorScheme.surface,
+        border = WorkPayBorders.subtleCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(WorkPaySpacing.sm),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -407,7 +490,8 @@ private fun MonthOverviewGrid(
                         text = Formatters.shortDayOfWeekVi(dow),
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -434,7 +518,7 @@ private fun MonthOverviewGrid(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(WorkPayShapes.badge)
                                     .background(
                                         when {
                                             isSelected -> MaterialTheme.colorScheme.primary
@@ -450,6 +534,7 @@ private fun MonthOverviewGrid(
                                 Text(
                                     text = date.dayOfMonth.toString(),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
                                     fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSelected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurface
@@ -480,7 +565,7 @@ private fun JobColorDotsRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         shifts.map { it.jobId }.distinct().take(3).forEach { jobId ->
-            val rawColor = Formatters.parseColorHex(jobsById[jobId]?.colorHex ?: "#0B6E4F")
+            val rawColor = Formatters.parseColorHex(jobsById[jobId]?.colorHex ?: "#0A6B4C")
             Box(
                 modifier = Modifier
                     .size(6.dp)
@@ -491,11 +576,6 @@ private fun JobColorDotsRow(
     }
 }
 
-/**
- * Thẻ hiển thị ca trên lịch:
- * - PLANNED: Viền nét đứt, nền nhạt trong suốt, có nút "Chốt ca này" đối với công việc tính lương.
- * - COMPLETED: Nền đậm đặc, thanh màu dọc bên trái và hiển thị số tiền đã kiếm được.
- */
 @Composable
 private fun ScheduleShiftCard(
     shift: Shift,
@@ -503,25 +583,25 @@ private fun ScheduleShiftCard(
     onEdit: () -> Unit,
     onQuickComplete: () -> Unit
 ) {
-    val jobColor = Formatters.parseColorHex(job?.colorHex ?: "#0B6E4F")
+    val jobColor = Formatters.parseColorHex(job?.colorHex ?: "#0A6B4C")
     val isPaidJob = job?.isPaid != false
     val isCompleted = shift.status == ShiftStatus.COMPLETED && isPaidJob
 
     val containerColor = if (isCompleted) {
-        jobColor.copy(alpha = 0.20f)
+        jobColor.copy(alpha = 0.16f)
     } else {
-        jobColor.copy(alpha = 0.07f)
+        MaterialTheme.colorScheme.surface
     }
 
     val dashedModifier = if (!isCompleted) {
         Modifier.drawBehind {
             val stroke = Stroke(
-                width = 2.dp.toPx(),
+                width = 1.6.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
             )
             drawRoundRect(
-                color = jobColor.copy(alpha = 0.85f),
-                cornerRadius = CornerRadius(16.dp.toPx()),
+                color = jobColor.copy(alpha = 0.75f),
+                cornerRadius = CornerRadius(18.dp.toPx()),
                 style = stroke
             )
         }
@@ -529,10 +609,16 @@ private fun ScheduleShiftCard(
         Modifier
     }
 
+    val autoAllowanceHint = if (isPaidJob && !isCompleted && shift.bonusAmount == 0L && job != null) {
+        ShiftAllowanceMatcher.computeAutoAllowance(job, shift.startMinuteOfDay)
+    } else {
+        0L
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(WorkPayShapes.card)
             .background(containerColor)
             .then(dashedModifier)
             .clickable { onEdit() }
@@ -554,42 +640,54 @@ private fun ScheduleShiftCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(WorkPaySpacing.md),
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(11.dp)
                                 .clip(CircleShape)
                                 .background(jobColor)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(WorkPaySpacing.xs))
                         Text(
-                            text = job?.name ?: "Lịch",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = job?.name ?: "Lịch trình",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1
                         )
                     }
 
                     Surface(
-                        color = if (isCompleted) jobColor else jobColor.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(8.dp)
+                        color = when {
+                            !isPaidJob -> MaterialTheme.colorScheme.surfaceVariant
+                            isCompleted -> jobColor
+                            else -> jobColor.copy(alpha = 0.14f)
+                        },
+                        shape = WorkPayShapes.badge
                     ) {
                         Text(
                             text = when {
-                                !isPaidJob -> "Lịch học / Bận"
+                                !isPaidJob -> "Lịch cá nhân"
                                 isCompleted -> "Đã chốt"
                                 else -> "Dự kiến"
                             },
-                            color = if (isCompleted) Color.White else jobColor,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            color = when {
+                                !isPaidJob -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isCompleted -> Color.White
+                                else -> jobColor
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -600,9 +698,9 @@ private fun ScheduleShiftCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${Formatters.formatTimeRange(shift.startMinuteOfDay, shift.endMinuteOfDay)} (${
+                        text = "${Formatters.formatTimeRange(shift.startMinuteOfDay, shift.endMinuteOfDay)} • ${
                             Formatters.formatDurationMinutes(shift.durationMinutes)
-                        })",
+                        }",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -617,6 +715,14 @@ private fun ScheduleShiftCard(
                     }
                 }
 
+                if (autoAllowanceHint > 0L) {
+                    Text(
+                        text = "Phụ cấp ca tự động: +${Formatters.formatVnd(autoAllowanceHint)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
                 if (shift.note.isNotBlank()) {
                     Text(
                         text = shift.note,
@@ -625,7 +731,6 @@ private fun ScheduleShiftCard(
                     )
                 }
 
-                // Nút "Chốt ca này" trên thẻ dự kiến của Công việc tính lương
                 if (isPaidJob && !isCompleted) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -633,11 +738,11 @@ private fun ScheduleShiftCard(
                     ) {
                         Button(
                             onClick = onQuickComplete,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = WorkPayShapes.button
                         ) {
-                            Icon(WorkPayIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(WorkPayIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Chốt ca này")
+                            Text("Chốt ca này", maxLines = 1, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

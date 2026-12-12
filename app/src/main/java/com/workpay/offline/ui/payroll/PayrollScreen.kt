@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,16 +57,16 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.JobPayrollSummary
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.WorkPayIcons
+import com.workpay.offline.ui.theme.WorkPayBorders
+import com.workpay.offline.ui.theme.WorkPayShapes
+import com.workpay.offline.ui.theme.WorkPaySpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
 
 /**
- * Giao diện Tab 3: Bảng lương & Chốt công.
- * - Tự động khóa bằng BiometricPrompt khi bật chế độ bảo vệ thu nhập và tự khóa lại khi thoát tab / ẩn app.
- * - Chu kỳ tháng tự động từ ngày 01 đến cuối tháng (< Tháng MM/YYYY >).
- * - Hiển thị Tổng thu nhập gộp trên cùng và thẻ chi tiết tách bạch từng Job bên dưới.
+ * Giao diện Tab 3: Bảng lương & Chốt công chuẩn Design System v1.1.
  */
 @Composable
 fun PayrollScreen(viewModel: PayrollViewModel) {
@@ -79,16 +78,14 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
     var isSessionUnlocked by remember { mutableStateOf(false) }
     var authErrorText by remember { mutableStateOf<String?>(null) }
     var adjustmentDialogJob by remember { mutableStateOf<Job?>(null) }
-    var pendingCsvContent by remember { mutableStateOf<String?>(null) }
 
     val csvCreateLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        val content = pendingCsvContent
-        pendingCsvContent = null
-        if (uri != null && content != null) {
+        if (uri != null) {
             scope.launch {
                 val result = runCatching {
+                    val (_, content) = viewModel.buildCurrentMonthCsv()
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(content.toByteArray(Charsets.UTF_8))
@@ -105,7 +102,6 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
         }
     }
 
-    // Tự động khóa lại bảng lương mỗi khi người dùng ẩn ứng dụng xuống nền
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -113,9 +109,7 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val triggerBiometricPrompt = {
@@ -128,12 +122,9 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
                     isSessionUnlocked = true
                     authErrorText = null
                 },
-                onError = { err ->
-                    authErrorText = err
-                }
+                onError = { err -> authErrorText = err }
             )
         } else {
-            // Nếu thiết bị đã tắt khóa màn hình hệ thống sau khi bật cờ, mở khóa để tránh kẹt người dùng
             isSessionUnlocked = true
         }
     }
@@ -153,11 +144,13 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(WorkPaySpacing.md),
+        verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
     ) {
-        // Bộ chọn chu kỳ tháng < Tháng MM/YYYY > + Nút Xuất CSV nhanh
+        // Thanh tiêu đề thoáng rộng chống ép chữ
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -168,15 +161,18 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
                     IconButton(onClick = { viewModel.changeMonth(-1) }) {
                         Icon(WorkPayIcons.ChevronLeft, contentDescription = "Tháng trước")
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column {
                         Text(
                             text = Formatters.formatYearMonthTitle(state.selectedMonth),
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.headlineMedium,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
                             text = state.cycleLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                     IconButton(onClick = { viewModel.changeMonth(1) }) {
@@ -184,25 +180,23 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state.selectedMonth != YearMonth.now()) {
-                        TextButton(onClick = { viewModel.jumpToCurrentMonth() }) {
-                            Text("Tháng này")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val (fileName, csv) = viewModel.buildCurrentMonthCsv()
-                                pendingCsvContent = csv
-                                csvCreateLauncher.launch(fileName)
-                            }
-                        }
-                    ) {
-                        Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("CSV")
-                    }
+                OutlinedButton(
+                    onClick = {
+                        csvCreateLauncher.launch("bang_cong_${state.selectedMonth}.csv")
+                    },
+                    shape = WorkPayShapes.button
+                ) {
+                    Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("CSV", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+
+        if (state.selectedMonth != YearMonth.now()) {
+            item {
+                TextButton(onClick = { viewModel.jumpToCurrentMonth() }) {
+                    Text("← Quay về tháng hiện tại", maxLines = 1)
                 }
             }
         }
@@ -210,41 +204,38 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
         state.bannerMessage?.let { msg ->
             item {
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
+                    shape = WorkPayShapes.card,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xs),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         TextButton(onClick = { viewModel.clearBanner() }) {
-                            Text("Đóng")
+                            Text("Đóng", maxLines = 1)
                         }
                     }
                 }
             }
         }
 
-        // THẺ TỔNG THU NHẬP GỘP TRÊN CÙNG
+        // Thẻ Hero Tổng thu nhập gộp
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                ),
+                shape = WorkPayShapes.hero,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(WorkPaySpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -282,7 +273,7 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
                         )
                         Text(
-                            text = "${state.report.totalCompletedShifts} ca đã chốt công",
+                            text = "${state.report.totalCompletedShifts} ca đã chốt",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
                         )
@@ -291,18 +282,17 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
             }
         }
 
-        // DANH SÁCH THẺ CHI TIẾT TỪNG CÔNG VIỆC BÊN DƯỚI
         if (state.report.jobSummaries.isEmpty()) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    ),
+                Surface(
+                    shape = WorkPayShapes.card,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = WorkPayBorders.subtleCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Chưa có dữ liệu công việc tính lương trong ${Formatters.formatYearMonthTitle(state.selectedMonth)}.",
-                        modifier = Modifier.padding(20.dp),
+                        text = "Chưa có ca làm đã chốt trong ${Formatters.formatYearMonthTitle(state.selectedMonth)}.",
+                        modifier = Modifier.padding(WorkPaySpacing.lg),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -344,34 +334,36 @@ private fun LockedPayrollGate(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .background(MaterialTheme.colorScheme.background)
+            .padding(WorkPaySpacing.xl),
         contentAlignment = Alignment.Center
     ) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        Surface(
+            shape = WorkPayShapes.hero,
+            color = MaterialTheme.colorScheme.surface,
+            border = WorkPayBorders.subtleCardBorder(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .padding(WorkPaySpacing.xl),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
             ) {
                 Icon(
                     imageVector = WorkPayIcons.Lock,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(44.dp)
                 )
                 Text(
-                    text = "Bảng lương đã được khóa bảo mật",
+                    text = "Bảng lương đã khóa bảo mật",
                     style = MaterialTheme.typography.titleLarge,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Xác thực vân tay, khuôn mặt hoặc mã khóa thiết bị để xem chi tiết thu nhập cá nhân.",
+                    text = "Xác thực vân tay, khuôn mặt hoặc mã khóa máy để xem thu nhập cá nhân.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -386,6 +378,7 @@ private fun LockedPayrollGate(
                 }
                 Button(
                     onClick = onUnlockClick,
+                    shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Xác thực mở khóa")
@@ -402,35 +395,39 @@ private fun JobPayrollCard(
     onDeleteAdjustment: (Long) -> Unit
 ) {
     val jobColor = Formatters.parseColorHex(summary.job.colorHex)
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    Surface(
+        shape = WorkPayShapes.card,
+        color = MaterialTheme.colorScheme.surface,
+        border = WorkPayBorders.subtleCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(WorkPaySpacing.md),
+            verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(14.dp)
+                            .size(13.dp)
                             .clip(CircleShape)
                             .background(jobColor)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(WorkPaySpacing.xs))
                     Column {
                         Text(
                             text = summary.job.name,
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1
                         )
                         Text(
                             text = "${summary.completedShiftCount} ca • ${Formatters.formatDurationMinutes(summary.totalMinutes)}",
@@ -448,19 +445,19 @@ private fun JobPayrollCard(
                 )
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
             PayrollMetricRow("Lương cơ bản & hệ số OT", Formatters.formatVnd(summary.baseAndOtPay))
-            PayrollMetricRow("Tổng thưởng ca / Tip", Formatters.formatVnd(summary.totalShiftBonus))
+            PayrollMetricRow("Phụ cấp ca & Thưởng/Tip", Formatters.formatVnd(summary.totalShiftBonus))
             PayrollMetricRow("Thưởng / Khấu trừ tháng", Formatters.formatVnd(summary.totalAdjustments))
 
             if (summary.adjustments.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(WorkPayShapes.chip)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(10.dp),
+                        .padding(WorkPaySpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     summary.adjustments.forEach { adj ->
@@ -498,11 +495,12 @@ private fun JobPayrollCard(
 
             OutlinedButton(
                 onClick = onAddAdjustmentClick,
+                shape = WorkPayShapes.button,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(WorkPayIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Thêm thưởng chuyên cần / phụ cấp / khấu trừ")
+                Text("Thêm thưởng tháng / khấu trừ", maxLines = 1)
             }
         }
     }
@@ -544,35 +542,27 @@ private fun MonthlyAdjustmentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text("Thưởng / Phụ cấp ${Formatters.formatYearMonthTitle(yearMonth)}")
-        },
+        title = { Text("Khoản tháng • ${Formatters.formatYearMonthTitle(yearMonth)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Công việc: ${job.name}",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
+                Text(text = job.name, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)) {
                     FilterChip(
                         selected = !isDeduction,
                         onClick = { isDeduction = false },
-                        label = { Text("+ Thưởng / Phụ cấp") }
+                        label = { Text("+ Thưởng / Phụ cấp", maxLines = 1) }
                     )
                     FilterChip(
                         selected = isDeduction,
                         onClick = { isDeduction = true },
-                        label = { Text("- Khấu trừ") }
+                        label = { Text("- Khấu trừ", maxLines = 1) }
                     )
                 }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
                     label = {
-                        Text(
-                            if (!isDeduction) "Tên khoản (VD: Thưởng chuyên cần, Gửi xe)"
-                            else "Tên khoản trừ (VD: Cọc đồng phục, Đi trễ)"
-                        )
+                        Text(if (!isDeduction) "Tên khoản (VD: Chuyên cần)" else "Tên khoản trừ (VD: Đi trễ)")
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
