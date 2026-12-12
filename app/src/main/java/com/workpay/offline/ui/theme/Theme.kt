@@ -2,6 +2,7 @@ package com.workpay.offline.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -20,7 +21,9 @@ private val LightColors = lightColorScheme(
     error = CoralDanger,
     errorContainer = CoralDangerContainer,
     background = BackgroundLight,
-    surface = SurfaceLight
+    surface = SurfaceLight,
+    surfaceVariant = SurfaceVariantLight,
+    outlineVariant = OutlineVariantLight
 )
 
 private val DarkColors = darkColorScheme(
@@ -33,7 +36,17 @@ private val DarkColors = darkColorScheme(
     secondaryContainer = SlateContainerDark,
     onSecondaryContainer = OnSlateContainerDark,
     background = BackgroundDark,
-    surface = SurfaceDark
+    surface = SurfaceDark,
+    surfaceVariant = SurfaceVariantDark,
+    outlineVariant = OutlineVariantDark
+)
+
+private val AppShapes = Shapes(
+    extraSmall = WorkPayShapes.badge,
+    small = WorkPayShapes.chip,
+    medium = WorkPayShapes.card,
+    large = WorkPayShapes.hero,
+    extraLarge = WorkPayShapes.sheetTop
 )
 
 @Composable
@@ -45,6 +58,7 @@ fun WorkPayTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = WorkPayTypography,
+        shapes = AppShapes,
         content = content
     )
 }

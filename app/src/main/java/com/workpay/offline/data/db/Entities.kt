@@ -20,7 +20,10 @@ data class JobEntity(
     val hourlyRate: Long,
     val colorHex: String,
     val isPaid: Boolean = true,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val allowanceAmount: Long = 0L,
+    val allowanceStartMinute: Int = 300,
+    val allowanceEndMinute: Int = 720
 ) {
     fun toDomain(): Job = Job(
         id = id,
@@ -28,7 +31,10 @@ data class JobEntity(
         hourlyRate = hourlyRate,
         colorHex = colorHex,
         isPaid = isPaid,
-        isActive = isActive
+        isActive = isActive,
+        allowanceAmount = if (isPaid) allowanceAmount.coerceAtLeast(0L) else 0L,
+        allowanceStartMinute = allowanceStartMinute.coerceIn(0, 1439),
+        allowanceEndMinute = allowanceEndMinute.coerceIn(0, 1440)
     )
 
     companion object {
@@ -38,7 +44,10 @@ data class JobEntity(
             hourlyRate = if (job.isPaid) job.hourlyRate.coerceAtLeast(0L) else 0L,
             colorHex = job.colorHex,
             isPaid = job.isPaid,
-            isActive = job.isActive
+            isActive = job.isActive,
+            allowanceAmount = if (job.isPaid) job.allowanceAmount.coerceAtLeast(0L) else 0L,
+            allowanceStartMinute = job.allowanceStartMinute.coerceIn(0, 1439),
+            allowanceEndMinute = job.allowanceEndMinute.coerceIn(0, 1440)
         )
     }
 }
