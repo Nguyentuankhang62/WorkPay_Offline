@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.notification.AlarmClockLinker
+import com.workpay.offline.ui.common.AlarmStatusBannerCard
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.TimePicker3In1Dialog
 import com.workpay.offline.ui.common.WorkPayIcons
@@ -71,6 +74,7 @@ fun JobsScreen(
     extraBottomSection: (@Composable () -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var editingJob by remember { mutableStateOf<Job?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var createDefaultPaid by remember { mutableStateOf(true) }
@@ -112,26 +116,17 @@ fun JobsScreen(
             }
         }
 
-        state.statusMessage?.let { msg ->
+        state.statusBanner?.let { banner ->
             item {
-                Card(
-                    shape = WorkPayShapes.card,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xs),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { viewModel.clearStatusMessage() }) {
-                            Text("Đóng", maxLines = 1)
+                AlarmStatusBannerCard(
+                    banner = banner,
+                    onOpenClock = {
+                        if (!AlarmClockLinker.openClockApp(context)) {
+                            viewModel.postStatusMessage("Không tìm thấy ứng dụng Đồng hồ trên thiết bị.")
                         }
-                    }
-                }
+                    },
+                    onDismiss = { viewModel.clearStatusMessage() }
+                )
             }
         }
 

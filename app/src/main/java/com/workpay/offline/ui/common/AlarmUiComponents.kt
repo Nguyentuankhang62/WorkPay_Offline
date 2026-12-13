@@ -146,7 +146,10 @@ fun FutureShiftAlarmDialog(
     val alarmMin = shift.alarmMinuteOfDay ?: return
     val parsedDate = runCatching { LocalDate.parse(shift.date) }.getOrNull()
     val alarmTimeStr = Formatters.formatMinuteOfDay(alarmMin)
-    val dayLabel = parsedDate?.let { Formatters.shortDayOfWeekVi(it.dayOfWeek) } ?: ""
+    val alarmDay = parsedDate?.let {
+        ShiftAlarmCalculator.resolveAlarmDayOfWeek(it, shift.startMinuteOfDay, alarmMin)
+    }
+    val dayLabel = alarmDay?.let { Formatters.shortDayOfWeekVi(it) } ?: ""
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -159,7 +162,7 @@ fun FutureShiftAlarmDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Khi gần tới ngày làm bạn có thể chạm lại vào chip $alarmTimeStr để đẩy 1 lần, hoặc đặt lặp sẵn cho thứ $dayLabel hàng tuần ngay bây giờ.",
+                    text = "Khi gần tới ngày làm bạn có thể chạm lại vào chip $alarmTimeStr để đẩy 1 lần, hoặc đặt lặp sẵn vào $dayLabel hàng tuần ngay bây giờ.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

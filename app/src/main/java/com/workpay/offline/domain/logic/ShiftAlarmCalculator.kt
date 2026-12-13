@@ -16,6 +16,11 @@ import java.util.Calendar
  */
 data class AlarmSyncUpdate(val newAlarmMinute: Int?)
 
+data class JobSavedNotice(
+    val message: String,
+    val suggestOpenClock: Boolean
+)
+
 /**
  * Kết quả quyết định đồng bộ sang ứng dụng Đồng hồ ngay sau khi người dùng bấm Lưu ca.
  */
@@ -188,6 +193,47 @@ object ShiftAlarmCalculator {
         if (newStatus != ShiftStatus.PLANNED) return false
         // Đổi giờ vào ca, đổi giờ báo thức hoặc tắt báo thức trên ca dự kiến
         return newStartMinuteOfDay != existingShift.startMinuteOfDay || newAlarmMinuteOfDay != oldAlarm
+    }
+
+    fun resolveAlarmDayOfWeek(
+        shiftDate: LocalDate,
+        startMinuteOfDay: Int,
+        alarmMinuteOfDay: Int
+    ): DayOfWeek {
+        return if (isPreviousDayAlarm(startMinuteOfDay, alarmMinuteOfDay)) {
+            shiftDate.dayOfWeek.minus(1)
+        } else {
+            shiftDate.dayOfWeek
+        }
+    }
+
+    /**
+     * Chỉ giữ Ca mẫu đang áp dụng nếu giờ bắt đầu không đổi (sửa giờ kết thúc hoặc bật '+1 ngày'
+     * không làm mất quy tắc tắt/ghi đè báo thức của ca mẫu).
+     */
+    fun resolveTemplateForTimeEdit(
+        currentTemplate: ShiftTemplate?,
+        newStartMinuteOfDay: Int
+    ): ShiftTemplate? {
+        return currentTemplate?.takeIf { it.startMinuteOfDay == newStartMinuteOfDay }
+    }
+
+    fun buildJobSavedNotice(
+        jobName: String,
+        isNewJob: Boolean,
+        prevAlarmLead: Int?,
+        newAlarmLead: Int?
+    ): JobSavedNotice {
+        val sanitizedPrev = sanitizeLeadMinutes(prevAlarmLead)
+        val sanitizedNew = sanitizeLeadMinutes(newAlarmLead)
+        return when {
+            isNewJob -> JobSavedNotice("Đã thêm \"$jobName\"", suggestOpenClock = false)
+            sanitizedPrev != sanitizedNew -> JobSavedNotice(
+                message = "Đã cập nhật \"$jobName\" và giờ báo thức dự kiến từ hôm nay trong WorkPay. Mở Đồng hồ để cập nhật/kiểm tra lại chuông đã đặt trước đó nếu cần.",
+                suggestOpenClock = true
+            )
+            else -> JobSavedNotice("Đã cập nhật \"$jobName\"", suggestOpenClock = false)
+        }
     }
 
     private fun toCalendarDay(day: DayOfWeek): Int = when (day) {

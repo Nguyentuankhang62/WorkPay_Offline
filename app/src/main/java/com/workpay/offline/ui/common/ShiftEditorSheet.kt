@@ -520,7 +520,6 @@ fun ShiftEditorSheet(
                     checked = endsNextDay,
                     onCheckedChange = {
                         endsNextDay = it
-                        appliedTemplate = null
                     }
                 )
             }
@@ -954,7 +953,7 @@ fun ShiftEditorSheet(
             initialMinuteOfDay = startMinute,
             onConfirm = { picked ->
                 startMinute = picked
-                appliedTemplate = null
+                appliedTemplate = ShiftAlarmCalculator.resolveTemplateForTimeEdit(appliedTemplate, picked)
                 editingStartTimeDialog = false
             },
             onDismiss = { editingStartTimeDialog = false }
@@ -967,7 +966,6 @@ fun ShiftEditorSheet(
             initialMinuteOfDay = endClockMinute,
             onConfirm = { picked ->
                 endClockMinute = picked
-                appliedTemplate = null
                 editingEndTimeDialog = false
             },
             onDismiss = { editingEndTimeDialog = false }

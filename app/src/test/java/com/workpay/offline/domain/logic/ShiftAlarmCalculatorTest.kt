@@ -163,4 +163,34 @@ class ShiftAlarmCalculatorTest {
         // Ca vốn không có báo thức -> không nhắc
         assertFalse(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithoutAlarm, null, null, null))
     }
+
+    @Test
+    fun `resolveAlarmDayOfWeek shifts Monday early shift with overnight alarm back to Sunday`() {
+        val mondayShift = LocalDate.of(2026, 12, 14) // Thứ Hai
+        assertEquals(DayOfWeek.SUNDAY, ShiftAlarmCalculator.resolveAlarmDayOfWeek(mondayShift, startMinuteOfDay = 20, alarmMinuteOfDay = 1415))
+        assertEquals(DayOfWeek.MONDAY, ShiftAlarmCalculator.resolveAlarmDayOfWeek(mondayShift, startMinuteOfDay = 360, alarmMinuteOfDay = 315))
+    }
+
+    @Test
+    fun `resolveTemplateForTimeEdit keeps template when only end time changes and clears when start time changes`() {
+        val afternoonTpl = ShiftTemplate(
+            id = 7L, jobId = 1L, name = "Ca chiều",
+            startMinuteOfDay = 14 * 60, endMinuteOfDay = 18 * 60, disableAlarm = true
+        )
+        assertEquals(afternoonTpl, ShiftAlarmCalculator.resolveTemplateForTimeEdit(afternoonTpl, newStartMinuteOfDay = 14 * 60))
+        assertNull(ShiftAlarmCalculator.resolveTemplateForTimeEdit(afternoonTpl, newStartMinuteOfDay = 15 * 60))
+    }
+
+    @Test
+    fun `buildJobSavedNotice sets suggestOpenClock true only when existing job alarm lead changes`() {
+        val newNotice = ShiftAlarmCalculator.buildJobSavedNotice("Cafe", isNewJob = true, prevAlarmLead = null, newAlarmLead = 45)
+        assertFalse(newNotice.suggestOpenClock)
+
+        val unchangedNotice = ShiftAlarmCalculator.buildJobSavedNotice("Cafe", isNewJob = false, prevAlarmLead = 45, newAlarmLead = 45)
+        assertFalse(unchangedNotice.suggestOpenClock)
+
+        val changedNotice = ShiftAlarmCalculator.buildJobSavedNotice("Cafe", isNewJob = false, prevAlarmLead = 45, newAlarmLead = 30)
+        assertTrue(changedNotice.suggestOpenClock)
+        assertTrue(changedNotice.message.contains("Đồng hồ"))
+    }
 }
