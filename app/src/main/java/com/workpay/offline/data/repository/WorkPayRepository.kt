@@ -9,6 +9,7 @@ import com.workpay.offline.data.db.MonthlyAdjustmentEntity
 import com.workpay.offline.data.db.ShiftEntity
 import com.workpay.offline.data.db.ShiftTemplateEntity
 import com.workpay.offline.domain.logic.ConflictDetector
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.logic.ShiftAllowanceMatcher
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
@@ -55,13 +56,14 @@ class WorkPayRepository(private val db: AppDatabase) {
     suspend fun getAdjustmentsForMonthOnce(yearMonth: String): List<MonthlyAdjustment> =
         adjustmentDao.getAdjustmentsForMonthOnce(yearMonth).map { it.toDomain() }
 
-    suspend fun saveJob(job: Job): Long {
+    suspend fun saveJob(job: Job, todayDate: String = LocalDate.now().toString()): Long {
         val sanitizedRate = if (job.isPaid) job.hourlyRate.coerceAtLeast(0L) else 0L
         val sanitizedAllowance = if (job.isPaid) job.allowanceAmount.coerceAtLeast(0L) else 0L
         val entity = JobEntity.fromDomain(
             job.copy(
                 hourlyRate = sanitizedRate,
-                allowanceAmount = sanitizedAllowance
+                allowanceAmount = sanitizedAllowance,
+                defaultAlarmLeadMinutes = ShiftAlarmCalculator.sanitizeLeadMinutes(job.defaultAlarmLeadMinutes)
             )
         )
         return db.withTransaction {
@@ -76,27 +78,52 @@ class WorkPayRepository(private val db: AppDatabase) {
                     if (prevJob.hourlyRate != newJob.hourlyRate || prevJob.isPaid != newJob.isPaid) {
                         shiftDao.updatePlannedShiftsRate(entity.id, entity.hourlyRate)
                     }
-                    // Khi cập nhật phụ cấp theo ca: tự động đồng bộ phụ cấp vào các ca PLANNED chưa chốt
-                    // và các ca COMPLETED trong tháng hiện tại chưa từng sửa tay tiền thưởng riêng
+                    // Khi cập nhật phụ cấp theo ca hoặc quy tắc báo thức mặc định của công việc:
+                    // đồng bộ các ca chưa chỉnh sửa thủ công trong một vòng quét duy nhất.
                     val allowanceChanged = prevJob.isPaid != newJob.isPaid ||
                         prevJob.allowanceAmount != newJob.allowanceAmount ||
                         prevJob.allowanceStartMinute != newJob.allowanceStartMinute ||
                         prevJob.allowanceEndMinute != newJob.allowanceEndMinute
-                    if (allowanceChanged) {
+                    val alarmLeadChanged = prevJob.defaultAlarmLeadMinutes != newJob.defaultAlarmLeadMinutes
+
+                    if (allowanceChanged || alarmLeadChanged) {
                         val ym = YearMonth.now()
                         val monthStart = ym.atDay(1).toString()
                         val allJobShifts = shiftDao.getAllShiftsOnce()
                             .filter { it.jobId == entity.id }
                             .map { it.toDomain() }
                         allJobShifts.forEach { s ->
-                            val oldAuto = ShiftAllowanceMatcher.computeAutoAllowance(prevJob, s.startMinuteOfDay)
-                            val newAuto = ShiftAllowanceMatcher.computeAutoAllowance(newJob, s.startMinuteOfDay)
-                            val shouldSync = when (s.status) {
-                                ShiftStatus.PLANNED -> s.bonusAmount == 0L || s.bonusAmount == oldAuto
-                                ShiftStatus.COMPLETED -> s.date >= monthStart && (s.bonusAmount == 0L || s.bonusAmount == oldAuto)
+                            var updated = s
+                            var dirty = false
+
+                            if (allowanceChanged) {
+                                val oldAuto = ShiftAllowanceMatcher.computeAutoAllowance(prevJob, s.startMinuteOfDay)
+                                val newAuto = ShiftAllowanceMatcher.computeAutoAllowance(newJob, s.startMinuteOfDay)
+                                val shouldSyncAllowance = when (s.status) {
+                                    ShiftStatus.PLANNED -> s.bonusAmount == 0L || s.bonusAmount == oldAuto
+                                    ShiftStatus.COMPLETED -> s.date >= monthStart && (s.bonusAmount == 0L || s.bonusAmount == oldAuto)
+                                }
+                                if (shouldSyncAllowance && s.bonusAmount != newAuto) {
+                                    updated = updated.copy(bonusAmount = newAuto)
+                                    dirty = true
+                                }
                             }
-                            if (shouldSync && s.bonusAmount != newAuto) {
-                                shiftDao.updateShift(ShiftEntity.fromDomain(s.copy(bonusAmount = newAuto)))
+
+                            if (alarmLeadChanged) {
+                                val alarmSync = ShiftAlarmCalculator.computeSyncableShiftAlarmAfterJobLeadChange(
+                                    shift = updated,
+                                    prevJob = prevJob,
+                                    newJob = newJob,
+                                    todayDate = todayDate
+                                )
+                                if (alarmSync != null) {
+                                    updated = updated.copy(alarmMinuteOfDay = alarmSync.newAlarmMinute)
+                                    dirty = true
+                                }
+                            }
+
+                            if (dirty) {
+                                shiftDao.updateShift(ShiftEntity.fromDomain(updated))
                             }
                         }
                     }

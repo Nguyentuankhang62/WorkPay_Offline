@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.workpay.offline.domain.logic.PayrollCalculator
 import com.workpay.offline.domain.logic.SafeguardRules
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.logic.ShiftAllowanceMatcher
 import com.workpay.offline.domain.logic.TimeTrackerMath
 import com.workpay.offline.domain.model.Job
@@ -88,7 +89,8 @@ data class ShiftEditorSubmission(
     val repeatWeekly: Boolean = false,
     val repeatDays: Set<DayOfWeek> = emptySet(),
     val repeatWeeks: Int = 1,
-    val skipConflictingRepeatDays: Boolean = false
+    val skipConflictingRepeatDays: Boolean = false,
+    val alarmMinuteOfDay: Int? = null
 )
 
 data class WeeklyConflictPreview(
@@ -118,6 +120,7 @@ fun ShiftEditorSheet(
     initialBonusAmount: Long = 0L,
     initialStatus: ShiftStatus = ShiftStatus.COMPLETED,
     initialNote: String = "",
+    initialAlarmMinute: Int? = null,
     onCheckSingleConflicts: suspend (date: String, startMin: Int, endMin: Int, excludeId: Long?) -> List<ShiftConflict>,
     onPreviewWeeklyConflicts: (suspend (anchorDate: String, days: Set<DayOfWeek>, weeks: Int, startMin: Int, endMin: Int, excludeId: Long?) -> WeeklyConflictPreview)? = null,
     onSaveTemplate: ((ShiftTemplate) -> Unit)? = null,
@@ -194,6 +197,44 @@ fun ShiftEditorSheet(
     }
 
     var noteText by remember(initialNote) { mutableStateOf(initialNote) }
+
+    val supportsAlarmConfig = (mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) &&
+        status == ShiftStatus.PLANNED
+    val initialDefaultLead = remember(availableJobs, initialJobId) {
+        availableJobs.firstOrNull { it.id == initialJobId }?.defaultAlarmLeadMinutes
+    }
+    val initialExpectedAutoAlarm = remember(initialDefaultLead, initialStartMinute) {
+        initialDefaultLead?.let { ShiftAlarmCalculator.computeAlarmMinuteOfDay(initialStartMinute, it) }
+    }
+    var hasCustomAlarmOverride by remember(initialShiftId, initialAlarmMinute, initialExpectedAutoAlarm) {
+        mutableStateOf(initialShiftId > 0L && initialAlarmMinute != initialExpectedAutoAlarm)
+    }
+    var alarmEnabled by remember(initialShiftId, initialAlarmMinute, initialExpectedAutoAlarm) {
+        mutableStateOf(
+            if (initialShiftId > 0L) initialAlarmMinute != null
+            else initialExpectedAutoAlarm != null
+        )
+    }
+    var alarmMinuteOfDay by remember(initialShiftId, initialAlarmMinute, initialExpectedAutoAlarm) {
+        mutableIntStateOf(
+            initialAlarmMinute
+                ?: initialExpectedAutoAlarm
+                ?: ShiftAlarmCalculator.computeAlarmMinuteOfDay(initialStartMinute, 45)
+        )
+    }
+    var editingAlarmTimeDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedJob, startMinute, appliedTemplate, hasCustomAlarmOverride, supportsAlarmConfig) {
+        if (!supportsAlarmConfig || hasCustomAlarmOverride) return@LaunchedEffect
+        val job = selectedJob ?: return@LaunchedEffect
+        val effectiveLead = ShiftAlarmCalculator.resolveEffectiveLeadMinutes(job, appliedTemplate)
+        if (effectiveLead == null) {
+            alarmEnabled = false
+        } else {
+            alarmEnabled = true
+            alarmMinuteOfDay = ShiftAlarmCalculator.computeAlarmMinuteOfDay(startMinute, effectiveLead)
+        }
+    }
 
     var editingStartTimeDialog by remember { mutableStateOf(false) }
     var editingEndTimeDialog by remember { mutableStateOf(false) }
@@ -301,7 +342,10 @@ fun ShiftEditorSheet(
                                 onClick = {
                                     selectedJobId = job.id
                                     appliedTemplate = null
-                                    if (initialShiftId == 0L) userManuallyEditedBonus = false
+                                    if (initialShiftId == 0L) {
+                                        userManuallyEditedBonus = false
+                                        hasCustomAlarmOverride = false
+                                    }
                                 },
                                 label = { Text(job.name, maxLines = 1) },
                                 leadingIcon = {
@@ -426,6 +470,7 @@ fun ShiftEditorSheet(
                                             endClockMinute = split.endClockMinute
                                             appliedTemplate = tpl
                                             userManuallyEditedBonus = false
+                                            hasCustomAlarmOverride = false
                                         }
                                     },
                                     label = {
@@ -475,7 +520,6 @@ fun ShiftEditorSheet(
                     checked = endsNextDay,
                     onCheckedChange = {
                         endsNextDay = it
-                        appliedTemplate = null
                     }
                 )
             }
@@ -565,6 +609,113 @@ fun ShiftEditorSheet(
                 shape = WorkPayShapes.button,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // 5.5 Báo thức đi làm (liên kết ứng dụng Đồng hồ khi lên lịch dự kiến)
+            if (supportsAlarmConfig) {
+                val activeEffectiveLead = selectedJob?.let {
+                    ShiftAlarmCalculator.resolveEffectiveLeadMinutes(it, appliedTemplate)
+                }
+                val isPrevDayAlarm = ShiftAlarmCalculator.isPreviousDayAlarm(startMinute, alarmMinuteOfDay)
+                Surface(
+                    shape = WorkPayShapes.card,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    border = WorkPayBorders.subtleCardBorder(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(WorkPaySpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = WorkPayIcons.Alarm,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("Báo thức đi làm", style = MaterialTheme.typography.titleMedium)
+                            }
+                            Switch(
+                                checked = alarmEnabled,
+                                onCheckedChange = { enabled ->
+                                    hasCustomAlarmOverride = true
+                                    alarmEnabled = enabled
+                                    if (enabled && initialShiftId == 0L && activeEffectiveLead != null) {
+                                        alarmMinuteOfDay = ShiftAlarmCalculator.computeAlarmMinuteOfDay(
+                                            startMinute,
+                                            activeEffectiveLead
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                        if (alarmEnabled) {
+                            val alarmDesc = buildString {
+                                if (!hasCustomAlarmOverride && activeEffectiveLead != null) {
+                                    append("Tự động trước $activeEffectiveLead phút")
+                                } else {
+                                    append("Giờ tùy chỉnh riêng")
+                                }
+                                if (isPrevDayAlarm) {
+                                    append(" (tối hôm trước)")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = Formatters.formatMinuteOfDay(alarmMinuteOfDay),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = alarmDesc,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (hasCustomAlarmOverride && activeEffectiveLead != null) {
+                                        TextButton(onClick = { hasCustomAlarmOverride = false }) {
+                                            Text("Mặc định", maxLines = 1)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { editingAlarmTimeDialog = true },
+                                        shape = WorkPayShapes.button
+                                    ) {
+                                        Text("Đổi giờ khác", maxLines = 1)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = if (activeEffectiveLead != null) {
+                                    "Đang tắt riêng cho ca này (mặc định: trước $activeEffectiveLead phút)."
+                                } else {
+                                    "Chưa bật báo thức. Gạt công tắc để chọn giờ đánh thức."
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
 
             // 6. Lặp lại hàng tuần (hỗ trợ cả khi tạo mới và khi chỉnh sửa lịch sẵn có sang các tuần sau)
             if ((mode == ShiftEditorMode.SCHEDULE_CREATE || mode == ShiftEditorMode.SCHEDULE_EDIT) && onPreviewWeeklyConflicts != null) {
@@ -742,7 +893,8 @@ fun ShiftEditorSheet(
                                 repeatWeekly = repeatWeekly,
                                 repeatDays = selectedDays,
                                 repeatWeeks = repeatWeeks,
-                                skipConflictingRepeatDays = false
+                                skipConflictingRepeatDays = false,
+                                alarmMinuteOfDay = if (supportsAlarmConfig && alarmEnabled) alarmMinuteOfDay else null
                             )
                         )
                     },
@@ -779,7 +931,8 @@ fun ShiftEditorSheet(
                                 repeatWeekly = true,
                                 repeatDays = selectedDays,
                                 repeatWeeks = repeatWeeks,
-                                skipConflictingRepeatDays = true
+                                skipConflictingRepeatDays = true,
+                                alarmMinuteOfDay = if (supportsAlarmConfig && alarmEnabled) alarmMinuteOfDay else null
                             )
                         )
                     },
@@ -800,7 +953,7 @@ fun ShiftEditorSheet(
             initialMinuteOfDay = startMinute,
             onConfirm = { picked ->
                 startMinute = picked
-                appliedTemplate = null
+                appliedTemplate = ShiftAlarmCalculator.resolveTemplateForTimeEdit(appliedTemplate, picked)
                 editingStartTimeDialog = false
             },
             onDismiss = { editingStartTimeDialog = false }
@@ -813,10 +966,23 @@ fun ShiftEditorSheet(
             initialMinuteOfDay = endClockMinute,
             onConfirm = { picked ->
                 endClockMinute = picked
-                appliedTemplate = null
                 editingEndTimeDialog = false
             },
             onDismiss = { editingEndTimeDialog = false }
+        )
+    }
+
+    if (editingAlarmTimeDialog) {
+        TimePicker3In1Dialog(
+            title = "Chọn giờ báo thức đi làm",
+            initialMinuteOfDay = alarmMinuteOfDay,
+            onConfirm = { picked ->
+                alarmMinuteOfDay = picked
+                alarmEnabled = true
+                hasCustomAlarmOverride = true
+                editingAlarmTimeDialog = false
+            },
+            onDismiss = { editingAlarmTimeDialog = false }
         )
     }
 

@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
@@ -24,7 +25,8 @@ data class JobEntity(
     val isActive: Boolean = true,
     val allowanceAmount: Long = 0L,
     val allowanceStartMinute: Int = 300,
-    val allowanceEndMinute: Int = 720
+    val allowanceEndMinute: Int = 720,
+    val defaultAlarmLeadMinutes: Int? = null
 ) {
     fun toDomain(): Job = Job(
         id = id,
@@ -35,7 +37,8 @@ data class JobEntity(
         isActive = isActive,
         allowanceAmount = if (isPaid) allowanceAmount.coerceAtLeast(0L) else 0L,
         allowanceStartMinute = allowanceStartMinute.coerceIn(0, 1439),
-        allowanceEndMinute = allowanceEndMinute.coerceIn(0, 1440)
+        allowanceEndMinute = allowanceEndMinute.coerceIn(0, 1440),
+        defaultAlarmLeadMinutes = ShiftAlarmCalculator.sanitizeLeadMinutes(defaultAlarmLeadMinutes)
     )
 
     companion object {
@@ -48,7 +51,8 @@ data class JobEntity(
             isActive = job.isActive,
             allowanceAmount = if (job.isPaid) job.allowanceAmount.coerceAtLeast(0L) else 0L,
             allowanceStartMinute = job.allowanceStartMinute.coerceIn(0, 1439),
-            allowanceEndMinute = job.allowanceEndMinute.coerceIn(0, 1440)
+            allowanceEndMinute = job.allowanceEndMinute.coerceIn(0, 1440),
+            defaultAlarmLeadMinutes = ShiftAlarmCalculator.sanitizeLeadMinutes(job.defaultAlarmLeadMinutes)
         )
     }
 }
@@ -84,7 +88,8 @@ data class ShiftEntity(
     val multiplier: Double = 1.0,
     val bonusAmount: Long = 0L,
     val status: ShiftStatus,
-    val note: String = ""
+    val note: String = "",
+    val alarmMinuteOfDay: Int? = null
 ) {
     fun toDomain(): Shift = Shift(
         id = id,
@@ -96,7 +101,8 @@ data class ShiftEntity(
         multiplier = multiplier,
         bonusAmount = bonusAmount,
         status = status,
-        note = note
+        note = note,
+        alarmMinuteOfDay = alarmMinuteOfDay?.coerceIn(0, 1439)
     )
 
     companion object {
@@ -110,7 +116,8 @@ data class ShiftEntity(
             multiplier = shift.multiplier.coerceAtLeast(0.1),
             bonusAmount = shift.bonusAmount.coerceAtLeast(0L),
             status = shift.status,
-            note = shift.note.trim()
+            note = shift.note.trim(),
+            alarmMinuteOfDay = shift.alarmMinuteOfDay?.coerceIn(0, 1439)
         )
     }
 }
@@ -182,7 +189,9 @@ data class ShiftTemplateEntity(
     val name: String,
     val startMinuteOfDay: Int,
     val endMinuteOfDay: Int,
-    val defaultAllowance: Long = 0L
+    val defaultAllowance: Long = 0L,
+    val alarmLeadMinutes: Int? = null,
+    val disableAlarm: Boolean = false
 ) {
     fun toDomain(): ShiftTemplate = ShiftTemplate(
         id = id,
@@ -190,7 +199,9 @@ data class ShiftTemplateEntity(
         name = name,
         startMinuteOfDay = startMinuteOfDay,
         endMinuteOfDay = endMinuteOfDay,
-        defaultAllowance = defaultAllowance
+        defaultAllowance = defaultAllowance,
+        alarmLeadMinutes = ShiftAlarmCalculator.sanitizeLeadMinutes(alarmLeadMinutes),
+        disableAlarm = disableAlarm
     )
 
     companion object {
@@ -200,7 +211,9 @@ data class ShiftTemplateEntity(
             name = template.name.trim(),
             startMinuteOfDay = template.startMinuteOfDay.coerceIn(0, 1439),
             endMinuteOfDay = template.endMinuteOfDay.coerceIn(1, 2879),
-            defaultAllowance = template.defaultAllowance.coerceAtLeast(0L)
+            defaultAllowance = template.defaultAllowance.coerceAtLeast(0L),
+            alarmLeadMinutes = ShiftAlarmCalculator.sanitizeLeadMinutes(template.alarmLeadMinutes),
+            disableAlarm = template.disableAlarm
         )
     }
 }

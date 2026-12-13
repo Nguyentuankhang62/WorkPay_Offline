@@ -14,6 +14,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Quyền đặt ảnh nền màn hình khóa đè khung lịch 1 tuần (chỉ chạy khi người dùng bấm) -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Quyền gửi lệnh cài báo thức sang ứng dụng Đồng hồ mặc định (chỉ chạy khi người dùng thao tác trên app) -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+    <!-- Bảo đảm nhận diện được ứng dụng Đồng hồ hệ thống trên Android 11+ -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+    </queries>
 
     <application
         android:name=".WorkPayApplication"

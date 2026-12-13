@@ -4,8 +4,10 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.domain.model.ShiftTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,5 +107,60 @@ class BackupAndCsvTest {
         assertFalse(csv.contains("Lịch học không lương"))
         // 4. Có tổng thu nhập chuẩn (4h * 25.000 + 10.000 tip + 50.000 phụ cấp = 160000)
         assertTrue(csv.contains("160000"))
+    }
+
+    @Test
+    fun backupSerializer_v3RoundTripPreservesAlarmFields_andReadsLegacyV2WithoutAlarmKeys() {
+        assertEquals(3, BackupSerializer.CURRENT_SCHEMA_VERSION)
+
+        val v3Payload = BackupPayload(
+            schemaVersion = 3,
+            exportedAtEpochMillis = 1_765_550_000_000L,
+            jobs = listOf(
+                Job(
+                    id = 1L, name = "Cafe", hourlyRate = 25_000L, colorHex = "#0A6B4C",
+                    defaultAlarmLeadMinutes = 45
+                )
+            ),
+            shifts = listOf(
+                Shift(
+                    id = 10L, jobId = 1L, date = "2026-12-14",
+                    startMinuteOfDay = 360, endMinuteOfDay = 660,
+                    hourlyRateSnapshot = 25_000L, status = ShiftStatus.PLANNED,
+                    alarmMinuteOfDay = 315
+                )
+            ),
+            monthlyAdjustments = emptyList(),
+            shiftTemplates = listOf(
+                ShiftTemplate(
+                    id = 20L, jobId = 1L, name = "Ca chiều",
+                    startMinuteOfDay = 840, endMinuteOfDay = 1080,
+                    alarmLeadMinutes = 30, disableAlarm = true
+                )
+            )
+        )
+
+        val json = BackupSerializer.serialize(v3Payload)
+        val restoredV3 = BackupSerializer.deserialize(json)
+        assertEquals(45, restoredV3.jobs.single().defaultAlarmLeadMinutes)
+        assertEquals(315, restoredV3.shifts.single().alarmMinuteOfDay)
+        assertEquals(30, restoredV3.shiftTemplates.single().alarmLeadMinutes)
+        assertTrue(restoredV3.shiftTemplates.single().disableAlarm)
+
+        val legacyV2Json = """
+            {
+              "schemaVersion": 2,
+              "exportedAtEpochMillis": 2000,
+              "jobs": [{"id": 1, "name": "Cafe", "hourlyRate": 25000, "colorHex": "#0A6B4C", "isPaid": true, "isActive": true}],
+              "shifts": [{"id": 1, "jobId": 1, "date": "2026-12-01", "startMinuteOfDay": 360, "endMinuteOfDay": 660, "hourlyRateSnapshot": 25000, "multiplier": 1.0, "bonusAmount": 0, "status": "PLANNED", "note": ""}],
+              "monthlyAdjustments": [],
+              "shiftTemplates": [{"id": 5, "jobId": 1, "name": "Sáng", "startMinuteOfDay": 360, "endMinuteOfDay": 660, "defaultAllowance": 0}]
+            }
+        """.trimIndent()
+        val restoredV2 = BackupSerializer.deserialize(legacyV2Json)
+        assertNull(restoredV2.jobs.single().defaultAlarmLeadMinutes)
+        assertNull(restoredV2.shifts.single().alarmMinuteOfDay)
+        assertNull(restoredV2.shiftTemplates.single().alarmLeadMinutes)
+        assertFalse(restoredV2.shiftTemplates.single().disableAlarm)
     }
 }

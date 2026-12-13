@@ -9,6 +9,7 @@ import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.backup.CsvExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.AppColorPreset
 import com.workpay.offline.domain.model.AppIconStyle
@@ -17,6 +18,7 @@ import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftTemplate
 import com.workpay.offline.domain.model.WidgetBgColor
 import com.workpay.offline.notification.LockscreenWallpaperRenderer
+import com.workpay.offline.ui.common.UiBannerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,7 +39,7 @@ data class JobsUiState(
     val lockscreenScheduleEnabled: Boolean = false,
     val appearance: AppAppearanceConfig = AppAppearanceConfig(),
     val pendingRestorePayload: BackupPayload? = null,
-    val statusMessage: String? = null
+    val statusBanner: UiBannerState? = null
 )
 
 /**
@@ -49,7 +51,7 @@ class JobsViewModel(
     private val prefs: UserPreferencesRepository
 ) : ViewModel() {
 
-    private val statusMessageFlow = MutableStateFlow<String?>(null)
+    private val statusBannerFlow = MutableStateFlow<UiBannerState?>(null)
     private val pendingRestoreFlow = MutableStateFlow<BackupPayload?>(null)
 
     val uiState: StateFlow<JobsUiState> = combine(
@@ -57,8 +59,8 @@ class JobsViewModel(
         repository.observeAllTemplates(),
         prefs.biometricPayrollEnabledFlow,
         combine(prefs.lockscreenScheduleEnabledFlow, prefs.appearanceConfigFlow) { l, a -> l to a },
-        combine(pendingRestoreFlow, statusMessageFlow) { a, b -> a to b }
-    ) { allJobs, templates, biometricEnabled, (lockscreenEnabled, appearance), (pendingRestore, message) ->
+        combine(pendingRestoreFlow, statusBannerFlow) { a, b -> a to b }
+    ) { allJobs, templates, biometricEnabled, (lockscreenEnabled, appearance), (pendingRestore, banner) ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
             activePersonalItems = allJobs.filter { it.isActive && !it.isPaid },
@@ -68,7 +70,7 @@ class JobsViewModel(
             lockscreenScheduleEnabled = lockscreenEnabled,
             appearance = appearance,
             pendingRestorePayload = pendingRestore,
-            statusMessage = message
+            statusBanner = banner
         )
     }.stateIn(
         scope = viewModelScope,
@@ -85,11 +87,17 @@ class JobsViewModel(
         allowanceAmount: Long = 0L,
         allowanceStartMinute: Int = 300,
         allowanceEndMinute: Int = 720,
+        defaultAlarmLeadMinutes: Int? = null,
         isActive: Boolean = true
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            val prevAlarmLead = uiState.value.activePaidJobs
+                .plus(uiState.value.activePersonalItems)
+                .plus(uiState.value.inactiveJobs)
+                .firstOrNull { it.id == id }
+                ?.defaultAlarmLeadMinutes
             repository.saveJob(
                 Job(
                     id = id,
@@ -100,17 +108,27 @@ class JobsViewModel(
                     isActive = isActive,
                     allowanceAmount = if (isPaid) allowanceAmount.coerceAtLeast(0L) else 0L,
                     allowanceStartMinute = allowanceStartMinute,
-                    allowanceEndMinute = allowanceEndMinute
+                    allowanceEndMinute = allowanceEndMinute,
+                    defaultAlarmLeadMinutes = defaultAlarmLeadMinutes
                 )
             )
-            statusMessageFlow.value = if (id == 0L) "Đã thêm \"$trimmed\"" else "Đã cập nhật \"$trimmed\""
+            val notice = ShiftAlarmCalculator.buildJobSavedNotice(
+                jobName = trimmed,
+                isNewJob = id == 0L,
+                prevAlarmLead = prevAlarmLead,
+                newAlarmLead = defaultAlarmLeadMinutes
+            )
+            statusBannerFlow.value = UiBannerState(
+                message = notice.message,
+                showOpenClockAction = notice.suggestOpenClock
+            )
         }
     }
 
     fun saveShiftTemplate(template: ShiftTemplate) {
         viewModelScope.launch {
             repository.saveShiftTemplate(template)
-            statusMessageFlow.value = "Đã lưu ca mẫu \"${template.name}\""
+            statusBannerFlow.value = UiBannerState("Đã lưu ca mẫu \"${template.name}\"")
         }
     }
 
@@ -124,44 +142,52 @@ class JobsViewModel(
         viewModelScope.launch {
             val nextActive = !job.isActive
             repository.setJobActive(job.id, nextActive)
-            statusMessageFlow.value = if (nextActive) {
-                "Đã mở lại \"${job.name}\""
-            } else {
-                "Đã tạm ẩn \"${job.name}\" (giữ nguyên lịch sử lương)"
-            }
+            statusBannerFlow.value = UiBannerState(
+                if (nextActive) {
+                    "Đã mở lại \"${job.name}\""
+                } else {
+                    "Đã tạm ẩn \"${job.name}\" (giữ nguyên lịch sử lương)"
+                }
+            )
         }
     }
 
     fun tryDeleteJob(job: Job) {
         viewModelScope.launch {
             val deleted = repository.deleteJobIfUnused(job.id)
-            statusMessageFlow.value = if (deleted) {
-                "Đã xóa \"${job.name}\""
-            } else {
-                "\"${job.name}\" đã có ca lưu nên không xóa hẳn — hãy bấm Ẩn để giữ lịch sử lương."
-            }
+            statusBannerFlow.value = UiBannerState(
+                if (deleted) {
+                    "Đã xóa \"${job.name}\""
+                } else {
+                    "\"${job.name}\" đã có ca lưu nên không xóa hẳn — hãy bấm Ẩn để giữ lịch sử lương."
+                }
+            )
         }
     }
 
     fun setBiometricPayrollEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.setBiometricPayrollEnabled(enabled)
-            statusMessageFlow.value = if (enabled) {
-                "Đã bật khóa sinh trắc học cho Bảng lương."
-            } else {
-                "Đã tắt khóa sinh trắc học Bảng lương."
-            }
+            statusBannerFlow.value = UiBannerState(
+                if (enabled) {
+                    "Đã bật khóa sinh trắc học cho Bảng lương."
+                } else {
+                    "Đã tắt khóa sinh trắc học Bảng lương."
+                }
+            )
         }
     }
 
     fun setLockscreenScheduleEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.setLockscreenScheduleEnabled(enabled)
-            statusMessageFlow.value = if (enabled) {
-                "Đã bật ghim lịch hôm nay và ngày mai lên thanh thông báo."
-            } else {
-                "Đã tắt lịch trên thanh thông báo."
-            }
+            statusBannerFlow.value = UiBannerState(
+                if (enabled) {
+                    "Đã bật ghim lịch hôm nay và ngày mai lên thanh thông báo."
+                } else {
+                    "Đã tắt lịch trên thanh thông báo."
+                }
+            )
         }
     }
 
@@ -204,9 +230,11 @@ class JobsViewModel(
                     )
                 }
             }
-            statusMessageFlow.value = result.fold(
-                onSuccess = { "Đã đặt ảnh nền màn hình khóa kèm khung lịch tuần thành công! Hãy khóa màn hình để xem ngay." },
-                onFailure = { "Không thể đặt ảnh nền khóa: ${it.message}" }
+            statusBannerFlow.value = UiBannerState(
+                result.fold(
+                    onSuccess = { "Đã đặt ảnh nền màn hình khóa kèm khung lịch tuần thành công! Hãy khóa màn hình để xem ngay." },
+                    onFailure = { "Không thể đặt ảnh nền khóa: ${it.message}" }
+                )
             )
         }
     }
@@ -219,7 +247,7 @@ class JobsViewModel(
     fun parseAndStageRestoreJson(rawJson: String) {
         runCatching { BackupSerializer.deserialize(rawJson) }
             .onSuccess { payload -> pendingRestoreFlow.value = payload }
-            .onFailure { err -> statusMessageFlow.value = "File sao lưu không hợp lệ: ${err.message}" }
+            .onFailure { err -> statusBannerFlow.value = UiBannerState("File sao lưu không hợp lệ: ${err.message}") }
     }
 
     fun cancelPendingRestore() {
@@ -234,10 +262,10 @@ class JobsViewModel(
                 repository.restoreBackupPayload(payload)
             }.onSuccess {
                 pendingRestoreFlow.value = null
-                statusMessageFlow.value = "Khôi phục thành công ${payload.jobs.size} mục và ${payload.shifts.size} ca!"
+                statusBannerFlow.value = UiBannerState("Khôi phục thành công ${payload.jobs.size} mục và ${payload.shifts.size} ca!")
             }.onFailure { err ->
                 pendingRestoreFlow.value = null
-                statusMessageFlow.value = "Lỗi khi khôi phục dữ liệu: ${err.message}"
+                statusBannerFlow.value = UiBannerState("Lỗi khi khôi phục dữ liệu: ${err.message}")
             }
         }
     }
@@ -259,10 +287,10 @@ class JobsViewModel(
     }
 
     fun postStatusMessage(message: String) {
-        statusMessageFlow.value = message
+        statusBannerFlow.value = UiBannerState(message)
     }
 
     fun clearStatusMessage() {
-        statusMessageFlow.value = null
+        statusBannerFlow.value = null
     }
 }

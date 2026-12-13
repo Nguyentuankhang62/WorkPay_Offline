@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -99,6 +102,7 @@ object WorkPayIcons {
     val Delete: ImageVector @Composable get() = pick(Icons.Rounded.DeleteOutline, Icons.Outlined.DeleteOutline, Icons.Filled.DeleteOutline)
     val Lock: ImageVector @Composable get() = pick(Icons.Rounded.Lock, Icons.Outlined.Lock, Icons.Filled.Lock)
     val LockscreenPin: ImageVector @Composable get() = pick(Icons.Rounded.NotificationsActive, Icons.Outlined.NotificationsActive, Icons.Filled.NotificationsActive)
+    val Alarm: ImageVector @Composable get() = pick(Icons.Rounded.Alarm, Icons.Outlined.Alarm, Icons.Filled.Alarm)
     val AutoAllowance: ImageVector @Composable get() = pick(Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, Icons.Filled.AutoAwesome)
     val WheelScroll: ImageVector @Composable get() = pick(Icons.Rounded.SwipeVertical, Icons.Outlined.SwipeVertical, Icons.Filled.SwipeVertical)
     val KeyboardInput: ImageVector @Composable get() = pick(Icons.Rounded.Keyboard, Icons.Outlined.Keyboard, Icons.Filled.Keyboard)

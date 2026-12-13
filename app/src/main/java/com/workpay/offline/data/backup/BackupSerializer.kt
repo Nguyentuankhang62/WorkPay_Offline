@@ -1,5 +1,6 @@
 package com.workpay.offline.data.backup
 
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.MonthlyAdjustment
 import com.workpay.offline.domain.model.Shift
@@ -21,11 +22,11 @@ data class BackupPayload(
 
 /**
  * Đóng gói và khôi phục bản sao lưu JSON bằng org.json tích hợp sẵn trong Android SDK.
- * Hỗ trợ tương thích ngược cả bản sao lưu v1.0 và v1.1 (schemaVersion = 2).
+ * Hỗ trợ tương thích ngược cả bản sao lưu v1.0, v1.1-v1.3 (schemaVersion = 2) và v1.4 (schemaVersion = 3).
  */
 object BackupSerializer {
 
-    const val CURRENT_SCHEMA_VERSION = 2
+    const val CURRENT_SCHEMA_VERSION = 3
 
     fun serialize(payload: BackupPayload): String {
         val root = JSONObject()
@@ -45,6 +46,9 @@ object BackupSerializer {
                     put("allowanceAmount", job.allowanceAmount)
                     put("allowanceStartMinute", job.allowanceStartMinute)
                     put("allowanceEndMinute", job.allowanceEndMinute)
+                    ShiftAlarmCalculator.sanitizeLeadMinutes(job.defaultAlarmLeadMinutes)?.let {
+                        put("defaultAlarmLeadMinutes", it)
+                    }
                 }
             )
         }
@@ -64,6 +68,9 @@ object BackupSerializer {
                     put("bonusAmount", shift.bonusAmount)
                     put("status", shift.status.name)
                     put("note", shift.note)
+                    shift.alarmMinuteOfDay?.let {
+                        put("alarmMinuteOfDay", it.coerceIn(0, 1439))
+                    }
                 }
             )
         }
@@ -94,6 +101,12 @@ object BackupSerializer {
                         put("startMinuteOfDay", tpl.startMinuteOfDay)
                         put("endMinuteOfDay", tpl.endMinuteOfDay)
                         put("defaultAllowance", tpl.defaultAllowance)
+                        ShiftAlarmCalculator.sanitizeLeadMinutes(tpl.alarmLeadMinutes)?.let {
+                            put("alarmLeadMinutes", it)
+                        }
+                        if (tpl.disableAlarm) {
+                            put("disableAlarm", true)
+                        }
                     }
                 )
             }
@@ -111,7 +124,7 @@ object BackupSerializer {
         }
 
         val version = root.optInt("schemaVersion", -1)
-        require(version == 1 || version == CURRENT_SCHEMA_VERSION) {
+        require(version in 1..CURRENT_SCHEMA_VERSION) {
             "Phiên bản file sao lưu không tương thích (schemaVersion=$version)."
         }
         val exportedAt = root.optLong("exportedAtEpochMillis", 0L)
@@ -145,7 +158,9 @@ object BackupSerializer {
                     isActive = obj.optBoolean("isActive", true),
                     allowanceAmount = allowanceAmount,
                     allowanceStartMinute = allowanceStart,
-                    allowanceEndMinute = allowanceEnd
+                    allowanceEndMinute = allowanceEnd,
+                    defaultAlarmLeadMinutes = optNullableInt(obj, "defaultAlarmLeadMinutes")
+                        ?.let { ShiftAlarmCalculator.sanitizeLeadMinutes(it) }
                 )
             )
         }
@@ -190,7 +205,8 @@ object BackupSerializer {
                     multiplier = multiplier,
                     bonusAmount = obj.optLong("bonusAmount", 0L).coerceAtLeast(0L),
                     status = status,
-                    note = obj.optString("note", "")
+                    note = obj.optString("note", ""),
+                    alarmMinuteOfDay = optNullableInt(obj, "alarmMinuteOfDay")?.coerceIn(0, 1439)
                 )
             )
         }
@@ -236,7 +252,10 @@ object BackupSerializer {
                     name = obj.getString("name").trim(),
                     startMinuteOfDay = startMin,
                     endMinuteOfDay = endMin,
-                    defaultAllowance = obj.optLong("defaultAllowance", 0L).coerceAtLeast(0L)
+                    defaultAllowance = obj.optLong("defaultAllowance", 0L).coerceAtLeast(0L),
+                    alarmLeadMinutes = optNullableInt(obj, "alarmLeadMinutes")
+                        ?.let { ShiftAlarmCalculator.sanitizeLeadMinutes(it) },
+                    disableAlarm = obj.optBoolean("disableAlarm", false)
                 )
             )
         }
@@ -249,5 +268,9 @@ object BackupSerializer {
             monthlyAdjustments = adjustments,
             shiftTemplates = templates
         )
+    }
+
+    private fun optNullableInt(obj: JSONObject, key: String): Int? {
+        return if (obj.has(key) && !obj.isNull(key)) obj.optInt(key) else null
     }
 }

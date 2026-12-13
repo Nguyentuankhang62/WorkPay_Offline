@@ -47,12 +47,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.notification.AlarmClockLinker
+import com.workpay.offline.ui.common.AlarmStatusBannerCard
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.TimePicker3In1Dialog
 import com.workpay.offline.ui.common.WorkPayIcons
@@ -70,6 +74,7 @@ fun JobsScreen(
     extraBottomSection: (@Composable () -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var editingJob by remember { mutableStateOf<Job?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var createDefaultPaid by remember { mutableStateOf(true) }
@@ -111,26 +116,17 @@ fun JobsScreen(
             }
         }
 
-        state.statusMessage?.let { msg ->
+        state.statusBanner?.let { banner ->
             item {
-                Card(
-                    shape = WorkPayShapes.card,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xs),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { viewModel.clearStatusMessage() }) {
-                            Text("Đóng", maxLines = 1)
+                AlarmStatusBannerCard(
+                    banner = banner,
+                    onOpenClock = {
+                        if (!AlarmClockLinker.openClockApp(context)) {
+                            viewModel.postStatusMessage("Không tìm thấy ứng dụng Đồng hồ trên thiết bị.")
                         }
-                    }
-                }
+                    },
+                    onDismiss = { viewModel.clearStatusMessage() }
+                )
             }
         }
 
@@ -255,7 +251,7 @@ fun JobsScreen(
             initialJob = null,
             defaultIsPaid = createDefaultPaid,
             onDismiss = { showCreateDialog = false },
-            onSave = { name, rate, color, isPaid, allowAmt, allowStart, allowEnd ->
+            onSave = { name, rate, color, isPaid, allowAmt, allowStart, allowEnd, defaultAlarmLead ->
                 viewModel.saveJob(
                     id = 0L,
                     name = name,
@@ -265,6 +261,7 @@ fun JobsScreen(
                     allowanceAmount = allowAmt,
                     allowanceStartMinute = allowStart,
                     allowanceEndMinute = allowEnd,
+                    defaultAlarmLeadMinutes = defaultAlarmLead,
                     isActive = true
                 )
                 showCreateDialog = false
@@ -277,7 +274,7 @@ fun JobsScreen(
             initialJob = target,
             defaultIsPaid = target.isPaid,
             onDismiss = { editingJob = null },
-            onSave = { name, rate, color, isPaid, allowAmt, allowStart, allowEnd ->
+            onSave = { name, rate, color, isPaid, allowAmt, allowStart, allowEnd, defaultAlarmLead ->
                 viewModel.saveJob(
                     id = target.id,
                     name = name,
@@ -287,6 +284,7 @@ fun JobsScreen(
                     allowanceAmount = allowAmt,
                     allowanceStartMinute = allowStart,
                     allowanceEndMinute = allowEnd,
+                    defaultAlarmLeadMinutes = defaultAlarmLead,
                     isActive = target.isActive
                 )
                 editingJob = null
@@ -389,6 +387,24 @@ private fun JobItemCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+                    job.defaultAlarmLeadMinutes?.let { lead ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = WorkPayIcons.Alarm,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Báo thức mặc định: trước $lead phút",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
                 }
 
                 IconButton(onClick = onEdit) {
@@ -412,6 +428,11 @@ private fun JobItemCard(
                 verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xxs)
             ) {
                 templates.forEach { tpl ->
+                    val alarmSuffix = when {
+                        tpl.disableAlarm -> " • Tắt báo thức"
+                        tpl.alarmLeadMinutes != null -> " • Báo trước ${tpl.alarmLeadMinutes}p"
+                        else -> ""
+                    }
                     Surface(
                         shape = WorkPayShapes.badge,
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -420,7 +441,7 @@ private fun JobItemCard(
                             .clickable { onDeleteTemplate(tpl.id) }
                     ) {
                         Text(
-                            text = "${tpl.name}: ${Formatters.formatTimeRange(tpl.startMinuteOfDay, tpl.endMinuteOfDay)} ✕",
+                            text = "${tpl.name}: ${Formatters.formatTimeRange(tpl.startMinuteOfDay, tpl.endMinuteOfDay)}$alarmSuffix ✕",
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
@@ -459,7 +480,8 @@ private fun JobEditDialog(
         isPaid: Boolean,
         allowanceAmount: Long,
         allowanceStartMinute: Int,
-        allowanceEndMinute: Int
+        allowanceEndMinute: Int,
+        defaultAlarmLeadMinutes: Int?
     ) -> Unit
 ) {
     var name by remember(initialJob) { mutableStateOf(initialJob?.name ?: "") }
@@ -496,15 +518,28 @@ private fun JobEditDialog(
     var pickAllowanceStart by remember { mutableStateOf(false) }
     var pickAllowanceEnd by remember { mutableStateOf(false) }
 
+    var hasDefaultAlarm by remember(initialJob) {
+        mutableStateOf(initialJob?.defaultAlarmLeadMinutes != null)
+    }
+    var alarmLeadText by remember(initialJob) {
+        mutableStateOf((initialJob?.defaultAlarmLeadMinutes ?: 45).toString())
+    }
+
     val rateValue = rateText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val allowanceValue = if (isPaid && hasAutoAllowance) {
         allowanceText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     } else {
         0L
     }
+    val alarmLeadValue = if (hasDefaultAlarm) {
+        alarmLeadText.filter { it.isDigit() }.toIntOrNull()
+    } else {
+        null
+    }
     val isValid = name.trim().isNotEmpty() &&
         (!isPaid || rateValue > 0L) &&
-        (!isPaid || !hasAutoAllowance || allowanceValue > 0L)
+        (!isPaid || !hasAutoAllowance || allowanceValue > 0L) &&
+        (!hasDefaultAlarm || (alarmLeadValue != null && alarmLeadValue in 0..ShiftAlarmCalculator.MAX_ALARM_LEAD_MINUTES))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -615,6 +650,80 @@ private fun JobEditDialog(
                     }
                 }
 
+                // Khối cấu hình báo thức đánh thức mặc định (áp dụng cho cả công việc và lịch học sớm)
+                Surface(
+                    shape = WorkPayShapes.card,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = WorkPayBorders.subtleCardBorder(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(WorkPaySpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = WorkPayIcons.Alarm,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Tự đặt báo thức trước ca",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = hasDefaultAlarm,
+                                onCheckedChange = { enabled ->
+                                    hasDefaultAlarm = enabled
+                                    if (enabled && alarmLeadText.isBlank()) {
+                                        alarmLeadText = "45"
+                                    }
+                                }
+                            )
+                        }
+                        if (hasDefaultAlarm) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(15, 30, 45, 60, 90).forEach { presetMin ->
+                                    val selected = alarmLeadValue == presetMin
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { alarmLeadText = presetMin.toString() },
+                                        label = { Text("${presetMin}p", maxLines = 1) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = alarmLeadText,
+                                onValueChange = { raw -> alarmLeadText = raw.filter { it.isDigit() }.take(3) },
+                                label = { Text("Báo trước giờ vào ca (phút, tối đa 360)") },
+                                placeholder = { Text("45") },
+                                isError = alarmLeadValue == null || alarmLeadValue > ShiftAlarmCalculator.MAX_ALARM_LEAD_MINUTES,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "VD: Ca 06:00 báo trước ${alarmLeadValue ?: 45}p sẽ tự đặt Đồng hồ lúc ${
+                                    Formatters.formatMinuteOfDay(
+                                        ShiftAlarmCalculator.computeAlarmMinuteOfDay(360, alarmLeadValue ?: 45)
+                                    )
+                                }.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
                 Text("Màu nhận diện:", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -660,7 +769,8 @@ private fun JobEditDialog(
                         isPaid,
                         allowanceValue,
                         allowanceStart,
-                        allowanceEnd
+                        allowanceEnd,
+                        alarmLeadValue?.coerceIn(0, ShiftAlarmCalculator.MAX_ALARM_LEAD_MINUTES)
                     )
                 }
             ) {
@@ -699,6 +809,13 @@ private fun JobEditDialog(
     }
 }
 
+private enum class TemplateAlarmMode {
+    INHERIT,
+    CUSTOM,
+    DISABLE
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickTemplateCreateDialog(
     job: Job,
@@ -709,16 +826,26 @@ private fun QuickTemplateCreateDialog(
     var startMin by remember { mutableIntStateOf(7 * 60) }
     var endMin by remember { mutableIntStateOf(14 * 60) }
     var allowanceText by remember { mutableStateOf("") }
+    var alarmMode by remember(job) { mutableStateOf(TemplateAlarmMode.INHERIT) }
+    var customLeadText by remember(job) {
+        mutableStateOf((job.defaultAlarmLeadMinutes ?: 45).toString())
+    }
     var pickStart by remember { mutableStateOf(false) }
     var pickEnd by remember { mutableStateOf(false) }
 
-    val valid = name.trim().isNotEmpty() && endMin > startMin
+    val customLeadValue = customLeadText.filter { it.isDigit() }.toIntOrNull()
+    val alarmValid = alarmMode != TemplateAlarmMode.CUSTOM ||
+        (customLeadValue != null && customLeadValue in 0..ShiftAlarmCalculator.MAX_ALARM_LEAD_MINUTES)
+    val valid = name.trim().isNotEmpty() && endMin > startMin && alarmValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Thêm nút Ca mẫu • ${job.name}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(WorkPaySpacing.sm)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -755,6 +882,52 @@ private fun QuickTemplateCreateDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                Text("Báo thức cho ca mẫu:", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val inheritSuffix = job.defaultAlarmLeadMinutes?.let { " (${it}p)" } ?: " (Tắt)"
+                    FilterChip(
+                        selected = alarmMode == TemplateAlarmMode.INHERIT,
+                        onClick = { alarmMode = TemplateAlarmMode.INHERIT },
+                        label = { Text("Theo công việc$inheritSuffix", maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = alarmMode == TemplateAlarmMode.CUSTOM,
+                        onClick = { alarmMode = TemplateAlarmMode.CUSTOM },
+                        label = { Text("Báo trước riêng", maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = alarmMode == TemplateAlarmMode.DISABLE,
+                        onClick = { alarmMode = TemplateAlarmMode.DISABLE },
+                        label = { Text("Tắt báo thức", maxLines = 1) }
+                    )
+                }
+                if (alarmMode == TemplateAlarmMode.CUSTOM) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(15, 30, 45, 60).forEach { preset ->
+                            FilterChip(
+                                selected = customLeadValue == preset,
+                                onClick = { customLeadText = preset.toString() },
+                                label = { Text("${preset}p", maxLines = 1) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customLeadText,
+                        onValueChange = { raw -> customLeadText = raw.filter { it.isDigit() }.take(3) },
+                        label = { Text("Báo trước giờ vào ca (phút, 0..360)") },
+                        isError = !alarmValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         },
         confirmButton = {
@@ -770,7 +943,13 @@ private fun QuickTemplateCreateDialog(
                             endMinuteOfDay = endMin,
                             defaultAllowance = if (job.isPaid) {
                                 allowanceText.filter { it.isDigit() }.toLongOrNull() ?: 0L
-                            } else 0L
+                            } else 0L,
+                            alarmLeadMinutes = if (alarmMode == TemplateAlarmMode.CUSTOM) {
+                                customLeadValue?.coerceIn(0, ShiftAlarmCalculator.MAX_ALARM_LEAD_MINUTES)
+                            } else {
+                                null
+                            },
+                            disableAlarm = alarmMode == TemplateAlarmMode.DISABLE
                         )
                     )
                 }

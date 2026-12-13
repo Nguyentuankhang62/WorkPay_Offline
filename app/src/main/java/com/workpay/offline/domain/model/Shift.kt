@@ -6,6 +6,7 @@ package com.workpay.offline.domain.model
  * - startMinuteOfDay: Phút bắt đầu trong ngày (0..1439).
  * - endMinuteOfDay: Phút kết thúc (1..2879; > 1440 biểu diễn ca/lịch vắt sang ngày kế tiếp).
  * - hourlyRateSnapshot: Đơn giá lương (VNĐ/giờ) lưu cứng tại thời điểm làm để bảo toàn lịch sử lương.
+ * - alarmMinuteOfDay: Phút báo thức dự kiến (0..1439, null = không bật). Nếu > startMinuteOfDay nghĩa là tối hôm trước.
  */
 data class Shift(
     val id: Long = 0L,
@@ -17,7 +18,8 @@ data class Shift(
     val multiplier: Double = 1.0,
     val bonusAmount: Long = 0L,
     val status: ShiftStatus,
-    val note: String = ""
+    val note: String = "",
+    val alarmMinuteOfDay: Int? = null
 ) {
     val durationMinutes: Int
         get() = (endMinuteOfDay - startMinuteOfDay).coerceAtLeast(0)
