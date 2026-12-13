@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MonthlyAdjustmentEntity::class,
         ShiftTemplateEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -55,13 +55,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Nâng cấp an toàn từ v1.3 lên v1.4:
+         * - Thêm quy tắc báo thức mặc định theo công việc (defaultAlarmLeadMinutes), ca mẫu (alarmLeadMinutes, disableAlarm)
+         *   và giờ báo thức dự kiến của từng ca (alarmMinuteOfDay).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE jobs ADD COLUMN defaultAlarmLeadMinutes INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE shift_templates ADD COLUMN alarmLeadMinutes INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE shift_templates ADD COLUMN disableAlarm INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE shifts ADD COLUMN alarmMinuteOfDay INTEGER DEFAULT NULL")
+            }
+        }
+
         fun build(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }
