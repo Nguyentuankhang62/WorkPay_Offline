@@ -134,6 +134,12 @@ class ScheduleViewModel(
         monthExpandedFlow.value = !monthExpandedFlow.value
     }
 
+    fun setMonthOverviewExpanded(expanded: Boolean) {
+        if (monthExpandedFlow.value != expanded) {
+            monthExpandedFlow.value = expanded
+        }
+    }
+
     fun openCreateShiftSheet() {
         sheetTargetFlow.value = ScheduleSheetTarget(mode = ShiftEditorMode.SCHEDULE_CREATE)
     }

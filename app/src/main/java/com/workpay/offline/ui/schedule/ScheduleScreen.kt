@@ -1,7 +1,10 @@
 package com.workpay.offline.ui.schedule
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,10 +51,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -180,38 +189,42 @@ fun ScheduleScreen(
                     ScheduleViewModeSwitcher(
                         isMonthExpanded = state.isMonthOverviewExpanded,
                         onSelectMonthMode = { wantMonth ->
-                            if (state.isMonthOverviewExpanded != wantMonth) {
-                                viewModel.toggleMonthOverview()
-                            }
+                            viewModel.setMonthOverviewExpanded(wantMonth)
                         }
                     )
                 }
             }
 
-            // Lịch theo tuần hoặc Lưới tổng quan tháng
+            // Lịch theo tuần hoặc Lưới tháng chi tiết (vuốt xuống để mở rộng, vuốt lên để thu gọn)
             item {
-                if (state.isMonthOverviewExpanded) {
-                    MonthOverviewGrid(
-                        cells = remember(state.displayedMonth) {
-                            CalendarGridMath.monthGridCells(state.displayedMonth)
-                        },
-                        selectedDate = state.selectedDate,
-                        today = today,
-                        shiftsByDate = state.shiftsByDate,
-                        jobsById = state.allJobsById,
-                        onSelectDate = { viewModel.selectDate(it) }
-                    )
-                } else {
-                    WeekStripBar(
-                        weekDays = remember(state.selectedDate) {
-                            CalendarGridMath.weekDaysForDate(state.selectedDate)
-                        },
-                        selectedDate = state.selectedDate,
-                        today = today,
-                        shiftsByDate = state.shiftsByDate,
-                        jobsById = state.allJobsById,
-                        onSelectDate = { viewModel.selectDate(it) }
-                    )
+                SwipeableCalendarContainer(
+                    isMonthExpanded = state.isMonthOverviewExpanded,
+                    onExpandMonth = { expanded -> viewModel.setMonthOverviewExpanded(expanded) },
+                    onToggleExpand = { viewModel.toggleMonthOverview() }
+                ) {
+                    if (state.isMonthOverviewExpanded) {
+                        MonthOverviewGrid(
+                            cells = remember(state.displayedMonth) {
+                                CalendarGridMath.monthGridCells(state.displayedMonth)
+                            },
+                            selectedDate = state.selectedDate,
+                            today = today,
+                            shiftsByDate = state.shiftsByDate,
+                            jobsById = state.allJobsById,
+                            onSelectDate = { viewModel.selectDate(it) }
+                        )
+                    } else {
+                        WeekStripBar(
+                            weekDays = remember(state.selectedDate) {
+                                CalendarGridMath.weekDaysForDate(state.selectedDate)
+                            },
+                            selectedDate = state.selectedDate,
+                            today = today,
+                            shiftsByDate = state.shiftsByDate,
+                            jobsById = state.allJobsById,
+                            onSelectDate = { viewModel.selectDate(it) }
+                        )
+                    }
                 }
             }
 
@@ -431,6 +444,87 @@ private fun ScheduleViewModeSwitcher(
 }
 
 @Composable
+private fun SwipeableCalendarContainer(
+    isMonthExpanded: Boolean,
+    onExpandMonth: (Boolean) -> Unit,
+    onToggleExpand: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val dragThresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
+    var accumulatedDragY by remember { mutableFloatStateOf(0f) }
+    var handledGesture by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = WorkPayShapes.card,
+        color = MaterialTheme.colorScheme.surface,
+        border = WorkPayBorders.subtleCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .pointerInput(isMonthExpanded, dragThresholdPx) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        accumulatedDragY = 0f
+                        handledGesture = false
+                    },
+                    onDragEnd = {
+                        accumulatedDragY = 0f
+                        handledGesture = false
+                    },
+                    onDragCancel = {
+                        accumulatedDragY = 0f
+                        handledGesture = false
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (handledGesture) return@detectVerticalDragGestures
+                        accumulatedDragY += dragAmount
+                        if (!isMonthExpanded && accumulatedDragY > dragThresholdPx) {
+                            handledGesture = true
+                            onExpandMonth(true)
+                            change.consume()
+                        } else if (isMonthExpanded && accumulatedDragY < -dragThresholdPx) {
+                            handledGesture = true
+                            onExpandMonth(false)
+                            change.consume()
+                        }
+                    }
+                )
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+            // Tay cầm trực quan để vuốt xuống/lên hoặc chạm bật/tắt lưới tháng chi tiết
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() }
+                    .padding(top = 2.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                Text(
+                    text = if (isMonthExpanded) {
+                        "Vuốt lên để thu gọn về tuần"
+                    } else {
+                        "Vuốt xuống để xem lưới tháng chi tiết"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun WeekStripBar(
     weekDays: List<LocalDate>,
     selectedDate: LocalDate,
@@ -439,60 +533,53 @@ private fun WeekStripBar(
     jobsById: Map<Long, Job>,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    Surface(
-        shape = WorkPayShapes.card,
-        color = MaterialTheme.colorScheme.surface,
-        border = WorkPayBorders.subtleCardBorder(),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = WorkPaySpacing.xs, vertical = WorkPaySpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(WorkPaySpacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            weekDays.forEach { day ->
-                val isSelected = day == selectedDate
-                val isToday = day == today
-                val dayShifts = shiftsByDate[day.toString()].orEmpty()
+        weekDays.forEach { day ->
+            val isSelected = day == selectedDate
+            val isToday = day == today
+            val dayShifts = shiftsByDate[day.toString()].orEmpty()
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(WorkPayShapes.chip)
-                        .background(
-                            when {
-                                isSelected -> MaterialTheme.colorScheme.primary
-                                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                else -> Color.Transparent
-                            }
-                        )
-                        .clickable { onSelectDate(day) }
-                        .padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = Formatters.shortDayOfWeekVi(day.dayOfWeek),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(WorkPayShapes.chip)
+                    .background(
+                        when {
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            else -> Color.Transparent
+                        }
                     )
-                    Text(
-                        text = day.dayOfMonth.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurface
-                    )
-                    JobColorDotsRow(
-                        shifts = dayShifts,
-                        jobsById = jobsById,
-                        selectedBackground = isSelected
-                    )
-                }
+                    .clickable { onSelectDate(day) }
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = Formatters.shortDayOfWeekVi(day.dayOfWeek),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = day.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                JobColorDotsRow(
+                    shifts = dayShifts,
+                    jobsById = jobsById,
+                    selectedBackground = isSelected
+                )
             }
         }
     }
@@ -507,77 +594,150 @@ private fun MonthOverviewGrid(
     jobsById: Map<Long, Job>,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    Surface(
-        shape = WorkPayShapes.card,
-        color = MaterialTheme.colorScheme.surface,
-        border = WorkPayBorders.subtleCardBorder(),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = WorkPaySpacing.xs, vertical = WorkPaySpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(WorkPaySpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                DayOfWeek.entries.forEach { dow ->
-                    Text(
-                        text = Formatters.shortDayOfWeekVi(dow),
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            DayOfWeek.entries.forEach { dow ->
+                Text(
+                    text = Formatters.shortDayOfWeekVi(dow),
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+        }
 
-            cells.chunked(7).forEach { weekRow ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    weekRow.forEach { date ->
-                        if (date == null) {
-                            Spacer(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
+        cells.chunked(7).forEach { weekRow ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                weekRow.forEach { date ->
+                    if (date == null) {
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(78.dp)
+                        )
+                    } else {
+                        val isSelected = date == selectedDate
+                        val isToday = date == today
+                        val dayShifts = shiftsByDate[date.toString()].orEmpty()
+                        val summary = remember(dayShifts) {
+                            CalendarGridMath.summarizeDayCellShifts(dayShifts, maxVisible = 2)
+                        }
+                        val cellModifier = Modifier
+                            .weight(1f)
+                            .height(78.dp)
+                            .clip(WorkPayShapes.badge)
+                            .background(
+                                when {
+                                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                                }
                             )
-                        } else {
-                            val isSelected = date == selectedDate
-                            val isToday = date == today
-                            val dayShifts = shiftsByDate[date.toString()].orEmpty()
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(
+                                        width = 1.5.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = WorkPayShapes.badge
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable { onSelectDate(date) }
+                            .padding(horizontal = 2.dp, vertical = 3.dp)
 
-                            Column(
+                        Column(
+                            modifier = cellModifier,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(WorkPayShapes.badge)
+                                    .clip(CircleShape)
                                     .background(
                                         when {
                                             isSelected -> MaterialTheme.colorScheme.primary
-                                            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                            isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                             else -> Color.Transparent
                                         }
                                     )
-                                    .clickable { onSelectDate(date) }
-                                    .padding(vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = date.dayOfMonth.toString(),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
-                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurface
+                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                                        isToday -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
-                                JobColorDotsRow(
-                                    shifts = dayShifts,
-                                    jobsById = jobsById,
-                                    selectedBackground = isSelected
+                            }
+
+                            summary.visibleShifts.forEach { shift ->
+                                val job = jobsById[shift.jobId]
+                                val jobColor = Formatters.parseColorHex(job?.colorHex ?: "#0A6B4C")
+                                val isCompletedPaid = shift.status == ShiftStatus.COMPLETED && job?.isPaid != false
+                                val compactText = CalendarGridMath.formatCompactShiftLabel(
+                                    jobName = job?.name ?: "",
+                                    startMinuteOfDay = shift.startMinuteOfDay,
+                                    endMinuteOfDay = shift.endMinuteOfDay
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(15.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(
+                                            if (isCompletedPaid) jobColor.copy(alpha = 0.9f)
+                                            else jobColor.copy(alpha = 0.18f)
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!isCompletedPaid) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(2.5.dp)
+                                                .fillMaxHeight()
+                                                .background(jobColor)
+                                        )
+                                    }
+                                    Text(
+                                        text = compactText,
+                                        fontSize = 8.5.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = if (isCompletedPaid) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isCompletedPaid) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    )
+                                }
+                            }
+
+                            if (summary.overflowCount > 0) {
+                                Text(
+                                    text = "+${summary.overflowCount}",
+                                    fontSize = 8.5.sp,
+                                    lineHeight = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
                                 )
                             }
                         }
