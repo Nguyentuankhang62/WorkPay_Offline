@@ -53,30 +53,33 @@ function createDefaultState() {
         name: "Phục vụ Cafe",
         hourlyRate: 28000,
         colorHex: "#0a6b4c",
+        isPaid: true,
         isActive: true,
-        autoAllowanceStartMinute: 360,
-        autoAllowanceEndMinute: 720,
-        autoAllowanceAmount: 15000
+        allowanceStartMinute: 360,
+        allowanceEndMinute: 720,
+        allowanceAmount: 15000
       },
       {
         id: 2,
         name: "Lịch học",
         hourlyRate: 0,
         colorHex: "#2563eb",
+        isPaid: false,
         isActive: true,
-        autoAllowanceStartMinute: null,
-        autoAllowanceEndMinute: null,
-        autoAllowanceAmount: 0
+        allowanceStartMinute: null,
+        allowanceEndMinute: null,
+        allowanceAmount: 0
       },
       {
         id: 3,
         name: "Lịch cá nhân",
         hourlyRate: 0,
         colorHex: "#7c3aed",
+        isPaid: false,
         isActive: true,
-        autoAllowanceStartMinute: null,
-        autoAllowanceEndMinute: null,
-        autoAllowanceAmount: 0
+        allowanceStartMinute: null,
+        allowanceEndMinute: null,
+        allowanceAmount: 0
       }
     ],
     shifts: [],
@@ -88,8 +91,7 @@ function createDefaultState() {
         jobId: 1,
         startMinuteOfDay: 420,
         endMinuteOfDay: 840,
-        multiplier: 1.0,
-        allowanceOverride: null
+        defaultAllowance: 0
       }
     ],
     settings: {
@@ -398,19 +400,19 @@ function renderPayrollTab(jobsMap) {
   const [y, m] = ui.payrollMonth.split("-");
   const monthAdjustments = state.adjustments.filter((a) => a.yearMonth === ui.payrollMonth);
 
-  const jobCards = report.jobBreakdowns.map((item) => `
+  const jobCards = report.jobSummaries.map((item) => `
     <div class="card" style="border-left: 5px solid ${escapeHtml(item.job.colorHex)}">
       <div class="row-between">
         <strong>${escapeHtml(item.job.name)}</strong>
-        <strong>${escapeHtml(formatVnd(item.totalPay))}</strong>
+        <strong>${escapeHtml(formatVnd(item.netPay))}</strong>
       </div>
       <div class="muted" style="margin-top: 4px;">
-        Đã chốt: ${escapeHtml(formatDurationMinutes(item.totalMinutes))} (${item.completedShiftCount} ca) · Theo mẫu: ${item.templateShiftCount} ca, tự điền: ${item.customShiftCount} ca
+        Đã chốt: ${escapeHtml(formatDurationMinutes(item.totalMinutes))} (${item.completedShiftCount} ca) · Theo mẫu: ${item.templateMatchCount} ca, tự điền: ${item.customShiftCount} ca
       </div>
       <div class="muted">
-        Lương cơ bản: ${escapeHtml(formatVnd(item.baseAndOtPay))} · Phụ cấp/Thưởng ca: ${escapeHtml(formatVnd(item.shiftBonusPay))} · Thưởng/Khấu trừ tháng: ${escapeHtml(formatVnd(item.adjustmentPay))}
+        Lương cơ bản: ${escapeHtml(formatVnd(item.baseAndOtPay))} · Phụ cấp/Thưởng ca: ${escapeHtml(formatVnd(item.totalShiftBonus))} · Thưởng/Khấu trừ tháng: ${escapeHtml(formatVnd(item.totalAdjustments))}
       </div>
-      ${item.plannedShiftCount > 0 ? `<div class="muted">Dự kiến thêm: ${item.plannedShiftCount} ca (${escapeHtml(formatVnd(item.plannedPay))})</div>` : ""}
+      ${item.plannedShiftCount > 0 ? `<div class="muted">Dự kiến thêm: ${item.plannedShiftCount} ca (${escapeHtml(formatVnd(item.projectedShiftPay))})</div>` : ""}
     </div>
   `).join("");
 
@@ -441,9 +443,9 @@ function renderPayrollTab(jobsMap) {
 
     <section class="hero-card">
       <div class="muted">Tổng thu nhập đã chốt tháng ${m}/${y}</div>
-      <div class="hero-value">${escapeHtml(formatVnd(report.actualTotalPay))}</div>
-      <div class="muted">Dự kiến thêm (${report.plannedShiftCount} ca): ${escapeHtml(formatVnd(report.plannedAddedPay))}</div>
-      <div class="muted">Tổng dự kiến nếu làm đủ lịch: <strong>${escapeHtml(formatVnd(report.projectedTotalPay))}</strong></div>
+      <div class="hero-value">${escapeHtml(formatVnd(report.totalGrossIncome))}</div>
+      <div class="muted">Dự kiến thêm (${report.totalPlannedShifts} ca): ${escapeHtml(formatVnd(Math.max(0, report.totalProjectedIncome - report.totalGrossIncome)))}</div>
+      <div class="muted">Tổng dự kiến nếu làm đủ lịch: <strong>${escapeHtml(formatVnd(report.totalProjectedIncome))}</strong></div>
     </section>
 
     <section class="card">
@@ -451,7 +453,7 @@ function renderPayrollTab(jobsMap) {
         <h2 class="card-title">Thống kê mẫu ca đã chốt</h2>
       </div>
       <div class="muted">
-        Tổng đã chốt: ${report.completedShiftCount} ca · Theo mẫu: ${report.templateShiftCount} ca · Tự điền: ${report.customShiftCount} ca
+        Tổng đã chốt: ${report.totalCompletedShifts} ca · Theo mẫu: ${report.totalTemplateMatches} ca · Tự điền: ${report.totalCustomShifts} ca
       </div>
     </section>
 
@@ -471,16 +473,16 @@ function renderJobsTab(jobsMap) {
   const settings = state.settings || { theme: "light", accent: "emerald", iconStyle: "outline" };
 
   const jobsHtml = state.jobs.map((job) => {
-    const hasAuto = job.autoAllowanceAmount > 0 && job.autoAllowanceStartMinute != null && job.autoAllowanceEndMinute != null;
+    const hasAuto = job.allowanceAmount > 0 && job.allowanceStartMinute != null && job.allowanceEndMinute != null;
     const autoText = hasAuto
-      ? `Phụ cấp tự điền: ${formatVnd(job.autoAllowanceAmount)} (${formatTimeRange(job.autoAllowanceStartMinute, job.autoAllowanceEndMinute)})`
+      ? `Phụ cấp tự điền: ${formatVnd(job.allowanceAmount)} (${formatTimeRange(job.allowanceStartMinute, job.allowanceEndMinute)})`
       : "Không có phụ cấp tự điền";
     return `
       <div class="card" style="border-left: 5px solid ${escapeHtml(job.colorHex)}; opacity: ${job.isActive ? "1" : "0.6"}">
         <div class="row-between">
           <div>
             <strong>${escapeHtml(job.name)}</strong>
-            <div class="muted">${job.hourlyRate > 0 ? `${escapeHtml(formatVnd(job.hourlyRate))}/giờ` : "Không tính lương (Lịch học / Cá nhân)"}</div>
+            <div class="muted">${job.isPaid && job.hourlyRate > 0 ? `${escapeHtml(formatVnd(job.hourlyRate))}/giờ` : "Không tính lương (Lịch học / Cá nhân)"}</div>
             <div class="muted">${escapeHtml(autoText)}</div>
           </div>
           <div class="row">
@@ -616,7 +618,7 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
     jobId: initialJob.id,
     date: shift ? shift.date : defaultDate,
     startMinuteOfDay: shift ? shift.startMinuteOfDay : 420,
-    endMinuteOfDay: shift ? shift.endMinuteOfDay : 840,
+    endMinuteOfDay: shift ? (shift.endMinuteOfDay % 1440) : 840,
     multiplier: shift ? shift.multiplier : 1.0,
     bonusAmount: shift ? shift.bonusAmount : computeAutoAllowance(initialJob, 420),
     status: shift ? shift.status : "PLANNED",
@@ -630,6 +632,12 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
 
   const root = document.getElementById("modal-root");
 
+  function getEffectiveEndMinute() {
+    return draft.endMinuteOfDay <= draft.startMinuteOfDay
+      ? draft.endMinuteOfDay + 1440
+      : draft.endMinuteOfDay;
+  }
+
   function getConflictMessage() {
     const nearby = state.shifts.filter((s) =>
       s.date === draft.date ||
@@ -639,14 +647,14 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
     const conflicts = findConflicts(
       draft.date,
       draft.startMinuteOfDay,
-      draft.endMinuteOfDay,
+      getEffectiveEndMinute(),
       nearby,
-      jobsMap,
+      Object.fromEntries(jobsMap),
       shift ? shift.id : null
     );
     if (conflicts.length === 0) return "";
     const first = conflicts[0];
-    return `Trùng lịch với "${first.jobName}" (${formatTimeRange(first.shift.startMinuteOfDay, first.shift.endMinuteOfDay)} ngày ${first.shift.date})`;
+    return `Trùng lịch với "${first.conflictingJobName}" (${formatTimeRange(first.conflictingShift.startMinuteOfDay, first.conflictingShift.endMinuteOfDay)} ngày ${first.conflictingShift.date})`;
   }
 
   function renderModal() {
@@ -894,13 +902,14 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
       }
 
       const selectedJob = jobsMap.get(draft.jobId);
-      const rateSnap = selectedJob ? selectedJob.hourlyRate : 0;
+      const rateSnap = selectedJob && selectedJob.isPaid ? selectedJob.hourlyRate : 0;
+      const effectiveEnd = getEffectiveEndMinute();
 
       if (isEdit) {
         shift.jobId = draft.jobId;
         shift.date = draft.date;
         shift.startMinuteOfDay = draft.startMinuteOfDay;
-        shift.endMinuteOfDay = draft.endMinuteOfDay;
+        shift.endMinuteOfDay = effectiveEnd;
         shift.hourlyRateSnapshot = rateSnap;
         shift.multiplier = draft.multiplier;
         shift.bonusAmount = draft.bonusAmount;
@@ -913,13 +922,14 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
       let skippedConflicts = 0;
 
       if (draft.repeatEnabled) {
-        const dates = generateWeeklyDates(draft.date, draft.repeatDays, draft.repeatWeeks);
+        const dates = generateWeeklyDates(draft.date, new Set(draft.repeatDays), draft.repeatWeeks);
+        const jobsById = Object.fromEntries(jobsMap);
         for (const d of dates) {
           if (isEdit && d === draft.date) continue;
           const nearby = state.shifts.filter((s) =>
             s.date === d || s.date === addDaysIso(d, -1) || s.date === addDaysIso(d, 1)
           );
-          const conflicts = findConflicts(d, draft.startMinuteOfDay, draft.endMinuteOfDay, nearby, jobsMap, null);
+          const conflicts = findConflicts(d, draft.startMinuteOfDay, effectiveEnd, nearby, jobsById, null);
           if (conflicts.length > 0) {
             skippedConflicts += 1;
             continue;
@@ -929,7 +939,7 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
             jobId: draft.jobId,
             date: d,
             startMinuteOfDay: draft.startMinuteOfDay,
-            endMinuteOfDay: draft.endMinuteOfDay,
+            endMinuteOfDay: effectiveEnd,
             hourlyRateSnapshot: rateSnap,
             multiplier: draft.multiplier,
             bonusAmount: draft.bonusAmount,
@@ -945,7 +955,7 @@ function openShiftModal({ shift = null, defaultDate = ui.selectedDate }) {
           jobId: draft.jobId,
           date: draft.date,
           startMinuteOfDay: draft.startMinuteOfDay,
-          endMinuteOfDay: draft.endMinuteOfDay,
+          endMinuteOfDay: effectiveEnd,
           hourlyRateSnapshot: rateSnap,
           multiplier: draft.multiplier,
           bonusAmount: draft.bonusAmount,
@@ -976,9 +986,9 @@ function openJobModal(job = null) {
     name: job ? job.name : "",
     hourlyRate: job ? job.hourlyRate : 25000,
     colorHex: job ? job.colorHex : JOB_COLORS[0],
-    autoStart: job && job.autoAllowanceStartMinute != null ? minuteToTimeInput(job.autoAllowanceStartMinute) : "",
-    autoEnd: job && job.autoAllowanceEndMinute != null ? minuteToTimeInput(job.autoAllowanceEndMinute) : "",
-    autoAmount: job ? (job.autoAllowanceAmount || 0) : 0
+    autoStart: job && job.allowanceStartMinute != null ? minuteToTimeInput(job.allowanceStartMinute) : "",
+    autoEnd: job && job.allowanceEndMinute != null ? minuteToTimeInput(job.allowanceEndMinute) : "",
+    autoAmount: job ? (job.allowanceAmount || 0) : 0
   };
 
   const root = document.getElementById("modal-root");
@@ -1047,23 +1057,26 @@ function openJobModal(job = null) {
     const autoEndMin = timeInputToMinute(root.querySelector("#j-auto-end").value);
     const autoAmount = Math.max(0, Number(root.querySelector("#j-auto-amount").value) || 0);
 
+    const isPaid = hourlyRate > 0;
     if (isEdit) {
       job.name = name;
       job.hourlyRate = hourlyRate;
+      job.isPaid = isPaid;
       job.colorHex = draft.colorHex;
-      job.autoAllowanceStartMinute = autoStartMin;
-      job.autoAllowanceEndMinute = autoEndMin;
-      job.autoAllowanceAmount = autoAmount;
+      job.allowanceStartMinute = autoStartMin;
+      job.allowanceEndMinute = autoEndMin;
+      job.allowanceAmount = isPaid ? autoAmount : 0;
     } else {
       state.jobs.push({
         id: nextId(state.jobs),
         name,
         hourlyRate,
+        isPaid,
         colorHex: draft.colorHex,
         isActive: true,
-        autoAllowanceStartMinute: autoStartMin,
-        autoAllowanceEndMinute: autoEndMin,
-        autoAllowanceAmount: autoAmount
+        allowanceStartMinute: autoStartMin,
+        allowanceEndMinute: autoEndMin,
+        allowanceAmount: isPaid ? autoAmount : 0
       });
     }
     closeModal();
@@ -1124,14 +1137,14 @@ function openTemplateModal() {
       showToast("Vui lòng nhập đầy đủ tên và giờ mẫu ca.");
       return;
     }
+    const normalizedEnd = endMin <= startMin ? endMin + 1440 : endMin;
     state.shiftTemplates.push({
       id: nextId(state.shiftTemplates),
       name,
       jobId,
       startMinuteOfDay: startMin,
-      endMinuteOfDay: endMin,
-      multiplier: 1.0,
-      allowanceOverride: null
+      endMinuteOfDay: normalizedEnd,
+      defaultAllowance: 0
     });
     closeModal();
     await persistAndRender();
@@ -1459,7 +1472,10 @@ function bindGlobalEvents() {
       await persistAndRender();
       showToast("Đã xóa mẫu ca.");
     } else if (action === "export-json") {
-      const json = serializeBackup(state);
+      const json = serializeBackup({
+        ...state,
+        monthlyAdjustments: state.adjustments
+      });
       downloadTextFile(`workpay-backup-${todayIso}.json`, json, "application/json;charset=utf-8");
       showToast("Đã xuất file sao lưu JSON.");
     } else if (action === "export-csv") {
@@ -1481,8 +1497,8 @@ function bindGlobalEvents() {
           schemaVersion: restored.schemaVersion,
           jobs: restored.jobs,
           shifts: restored.shifts,
-          adjustments: restored.adjustments,
-          shiftTemplates: restored.shiftTemplates
+          adjustments: restored.monthlyAdjustments || [],
+          shiftTemplates: restored.shiftTemplates || []
         };
         await persistAndRender();
         showToast("Đã khôi phục dữ liệu thành công.");
@@ -1493,12 +1509,27 @@ function bindGlobalEvents() {
   });
 }
 
+function normalizeLoadedJob(j) {
+  const hourlyRate = Math.max(0, Number(j.hourlyRate) || 0);
+  const isPaid = typeof j.isPaid === "boolean" ? j.isPaid : hourlyRate > 0;
+  return {
+    ...j,
+    hourlyRate,
+    isPaid,
+    isActive: j.isActive !== false,
+    allowanceStartMinute: j.allowanceStartMinute ?? j.autoAllowanceStartMinute ?? null,
+    allowanceEndMinute: j.allowanceEndMinute ?? j.autoAllowanceEndMinute ?? null,
+    allowanceAmount: Number(j.allowanceAmount ?? j.autoAllowanceAmount ?? 0)
+  };
+}
+
 async function init() {
   const saved = await loadAppData();
   if (saved && Array.isArray(saved.jobs)) {
     state = {
       ...createDefaultState(),
       ...saved,
+      jobs: saved.jobs.map(normalizeLoadedJob),
       settings: {
         ...createDefaultState().settings,
         ...(saved.settings || {})

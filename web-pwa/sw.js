@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workpay-offline-pwa-v1';
+const CACHE_NAME = 'workpay-offline-pwa-v2';
 const OFFLINE_ASSETS = [
   './',
   './index.html',
