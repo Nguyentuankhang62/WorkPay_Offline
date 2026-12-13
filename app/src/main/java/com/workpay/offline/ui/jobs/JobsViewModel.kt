@@ -85,11 +85,17 @@ class JobsViewModel(
         allowanceAmount: Long = 0L,
         allowanceStartMinute: Int = 300,
         allowanceEndMinute: Int = 720,
+        defaultAlarmLeadMinutes: Int? = null,
         isActive: Boolean = true
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            val prevAlarmLead = uiState.value.activePaidJobs
+                .plus(uiState.value.activePersonalItems)
+                .plus(uiState.value.inactiveJobs)
+                .firstOrNull { it.id == id }
+                ?.defaultAlarmLeadMinutes
             repository.saveJob(
                 Job(
                     id = id,
@@ -100,10 +106,16 @@ class JobsViewModel(
                     isActive = isActive,
                     allowanceAmount = if (isPaid) allowanceAmount.coerceAtLeast(0L) else 0L,
                     allowanceStartMinute = allowanceStartMinute,
-                    allowanceEndMinute = allowanceEndMinute
+                    allowanceEndMinute = allowanceEndMinute,
+                    defaultAlarmLeadMinutes = defaultAlarmLeadMinutes
                 )
             )
-            statusMessageFlow.value = if (id == 0L) "Đã thêm \"$trimmed\"" else "Đã cập nhật \"$trimmed\""
+            statusMessageFlow.value = when {
+                id == 0L -> "Đã thêm \"$trimmed\""
+                prevAlarmLead != defaultAlarmLeadMinutes ->
+                    "Đã cập nhật \"$trimmed\" và đồng bộ giờ báo thức cho các ca dự kiến từ hôm nay."
+                else -> "Đã cập nhật \"$trimmed\""
+            }
         }
     }
 
