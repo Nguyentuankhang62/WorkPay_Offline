@@ -120,18 +120,18 @@ class ScheduleViewModel(
     }
 
     fun navigatePeriod(step: Int) {
-        if (monthExpandedFlow.value) {
-            val nextYm = displayedMonthFlow.value.plusMonths(step.toLong())
-            displayedMonthFlow.value = nextYm
-            val clampedDay = selectedDateFlow.value.dayOfMonth.coerceAtMost(nextYm.lengthOfMonth())
-            selectedDateFlow.value = nextYm.atDay(clampedDay)
-        } else {
-            selectDate(selectedDateFlow.value.plusWeeks(step.toLong()))
-        }
+        val (nextMonth, nextDate) = CalendarGridMath.computeNextPeriodSelection(
+            displayedMonth = displayedMonthFlow.value,
+            selectedDate = selectedDateFlow.value,
+            isMonthExpanded = monthExpandedFlow.value,
+            step = step
+        )
+        displayedMonthFlow.value = nextMonth
+        selectedDateFlow.value = nextDate
     }
 
     fun toggleMonthOverview() {
-        monthExpandedFlow.value = !monthExpandedFlow.value
+        setMonthOverviewExpanded(!monthExpandedFlow.value)
     }
 
     fun setMonthOverviewExpanded(expanded: Boolean) {
