@@ -1,5 +1,7 @@
 package com.workpay.offline.ui.schedule
 
+import com.workpay.offline.domain.model.Shift
+import com.workpay.offline.domain.model.ShiftStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,5 +30,32 @@ class CalendarGridMathTest {
         assertNull(cells[0])
         assertEquals(LocalDate.of(2026, 12, 1), cells[1])
         assertEquals(LocalDate.of(2026, 12, 31), cells.filterNotNull().last())
+    }
+
+    @Test
+    fun formatCompactShiftLabel_shortensNamesAndFormatsExactAndRoundHours() {
+        assertEquals("Cafe 7-14", CalendarGridMath.formatCompactShiftLabel("Cafe", 420, 840))
+        assertEquals("Koi 6:30-9", CalendarGridMath.formatCompactShiftLabel("Koi chiều", 390, 540))
+        assertEquals("Gia sư 22-1:30", CalendarGridMath.formatCompactShiftLabel("Gia sư", 1320, 1530))
+        assertEquals("Làm 18-24", CalendarGridMath.formatCompactShiftLabel("", 1080, 1440))
+    }
+
+    @Test
+    fun summarizeDayCellShifts_sortsAndCapsVisibleShiftsWithOverflowCount() {
+        val s1 = Shift(1L, 1L, "2026-12-13", 840, 1080, 25_000L, status = ShiftStatus.PLANNED)
+        val s2 = Shift(2L, 1L, "2026-12-13", 360, 660, 25_000L, status = ShiftStatus.COMPLETED)
+        val s3 = Shift(3L, 2L, "2026-12-13", 1140, 1260, 0L, status = ShiftStatus.PLANNED)
+
+        val empty = CalendarGridMath.summarizeDayCellShifts(emptyList())
+        assertEquals(0, empty.visibleShifts.size)
+        assertEquals(0, empty.overflowCount)
+
+        val two = CalendarGridMath.summarizeDayCellShifts(listOf(s1, s2))
+        assertEquals(listOf(s2, s1), two.visibleShifts)
+        assertEquals(0, two.overflowCount)
+
+        val three = CalendarGridMath.summarizeDayCellShifts(listOf(s1, s2, s3), maxVisible = 2)
+        assertEquals(listOf(s2, s1), three.visibleShifts)
+        assertEquals(1, three.overflowCount)
     }
 }
