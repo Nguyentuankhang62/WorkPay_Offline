@@ -17,6 +17,19 @@ import java.util.Calendar
 data class AlarmSyncUpdate(val newAlarmMinute: Int?)
 
 /**
+ * Kết quả quyết định đồng bộ sang ứng dụng Đồng hồ ngay sau khi người dùng bấm Lưu ca.
+ */
+sealed interface ShiftAlarmSaveOutcome {
+    data object None : ShiftAlarmSaveOutcome
+    data class DispatchNow(
+        val alarmMinuteOfDay: Int,
+        val label: String,
+        val weekdaysCalendarDays: ArrayList<Int>?
+    ) : ShiftAlarmSaveOutcome
+    data class DeferredFutureShift(val alarmMinuteOfDay: Int) : ShiftAlarmSaveOutcome
+}
+
+/**
  * Toàn bộ nghiệp vụ thuần JVM tính giờ báo thức đánh thức trước giờ vào ca, xử lý lùi qua nửa đêm,
  * lọc cửa sổ 24 giờ cho lệnh ACTION_SET_ALARM và đồng bộ quy tắc từ Công việc / Ca mẫu.
  */
@@ -121,6 +134,60 @@ object ShiftAlarmCalculator {
         } else {
             null
         }
+    }
+
+    /**
+     * Quyết định có đẩy thẳng sang ứng dụng Đồng hồ (trong 24h hoặc lặp theo thứ)
+     * hay chỉ lưu giờ báo thức dự kiến cho ca xa > 24h.
+     */
+    fun evaluateShiftAlarmSaveOutcome(
+        jobName: String,
+        shiftDate: String,
+        startMinuteOfDay: Int,
+        status: ShiftStatus,
+        alarmMinuteOfDay: Int?,
+        repeatWeekly: Boolean,
+        repeatDays: Set<DayOfWeek>,
+        now: LocalDateTime = LocalDateTime.now()
+    ): ShiftAlarmSaveOutcome {
+        if (status != ShiftStatus.PLANNED || alarmMinuteOfDay == null) {
+            return ShiftAlarmSaveOutcome.None
+        }
+        val safeAlarm = alarmMinuteOfDay.coerceIn(0, 1439)
+        val label = buildAlarmLabel(jobName, startMinuteOfDay)
+        if (repeatWeekly && repeatDays.isNotEmpty()) {
+            val calendarDays = resolveAlarmCalendarDays(repeatDays, startMinuteOfDay, safeAlarm)
+            return ShiftAlarmSaveOutcome.DispatchNow(safeAlarm, label, calendarDays)
+        }
+        val parsedDate = runCatching { LocalDate.parse(shiftDate) }.getOrNull()
+            ?: return ShiftAlarmSaveOutcome.DeferredFutureShift(safeAlarm)
+        return if (shouldAutoDispatchSingleShift(parsedDate, startMinuteOfDay, safeAlarm, now)) {
+            ShiftAlarmSaveOutcome.DispatchNow(safeAlarm, label, null)
+        } else {
+            ShiftAlarmSaveOutcome.DeferredFutureShift(safeAlarm)
+        }
+    }
+
+    /**
+     * Nhắc nhẹ "Mở Đồng hồ" khi xóa hoặc chỉnh giờ/báo thức của một ca dự kiến từng gắn báo thức,
+     * vì Android không cho app tự xóa ngầm báo thức cũ bên trong Samsung Clock.
+     */
+    fun shouldSuggestOpenClockOnShiftChange(
+        existingShift: Shift?,
+        newStartMinuteOfDay: Int?,
+        newAlarmMinuteOfDay: Int?,
+        newStatus: ShiftStatus?
+    ): Boolean {
+        if (existingShift == null) return false
+        if (existingShift.status != ShiftStatus.PLANNED) return false
+        val oldAlarm = existingShift.alarmMinuteOfDay ?: return false
+
+        // Xóa ca từng có báo thức
+        if (newStartMinuteOfDay == null || newStatus == null) return true
+        // Vừa chốt công ca đã làm xong -> không làm phiền gợi ý xóa báo thức
+        if (newStatus != ShiftStatus.PLANNED) return false
+        // Đổi giờ vào ca, đổi giờ báo thức hoặc tắt báo thức trên ca dự kiến
+        return newStartMinuteOfDay != existingShift.startMinuteOfDay || newAlarmMinuteOfDay != oldAlarm
     }
 
     private fun toCalendarDay(day: DayOfWeek): Int = when (day) {

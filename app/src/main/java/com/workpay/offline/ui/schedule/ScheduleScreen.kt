@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,10 +59,16 @@ import com.workpay.offline.domain.logic.ShiftAllowanceMatcher
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftStatus
+import com.workpay.offline.notification.AlarmClockLinker
+import com.workpay.offline.ui.common.AlarmStatusBannerCard
 import com.workpay.offline.ui.common.Formatters
+import com.workpay.offline.ui.common.FutureShiftAlarmDialog
+import com.workpay.offline.ui.common.ShiftAlarmBadgeChip
 import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSheet
 import com.workpay.offline.ui.common.WorkPayIcons
+import com.workpay.offline.ui.common.dispatchWeeklyAlarmFromChip
+import com.workpay.offline.ui.common.tryImmediateAlarmChipDispatch
 import com.workpay.offline.ui.theme.WorkPayBorders
 import com.workpay.offline.ui.theme.WorkPayShapes
 import com.workpay.offline.ui.theme.WorkPaySpacing
@@ -78,8 +86,16 @@ fun ScheduleScreen(
     onNavigateToJobs: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var today by remember { mutableStateOf(LocalDate.now()) }
+    var futureAlarmTarget by remember { mutableStateOf<Shift?>(null) }
+
+    LaunchedEffect(state.pendingAlarmSync) {
+        val cmd = state.pendingAlarmSync ?: return@LaunchedEffect
+        val result = AlarmClockLinker.dispatchSetAlarm(context, cmd.spec)
+        viewModel.onAlarmSyncDispatched(cmd, result)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -199,26 +215,17 @@ fun ScheduleScreen(
                 }
             }
 
-            state.bannerMessage?.let { msg ->
+            state.banner?.let { banner ->
                 item {
-                    Card(
-                        shape = WorkPayShapes.card,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = WorkPaySpacing.sm, vertical = WorkPaySpacing.xs),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { viewModel.clearBanner() }) {
-                                Text("Đóng", maxLines = 1)
+                    AlarmStatusBannerCard(
+                        banner = banner,
+                        onOpenClock = {
+                            if (!AlarmClockLinker.openClockApp(context)) {
+                                viewModel.postBanner("Không tìm thấy ứng dụng Đồng hồ trên thiết bị.")
                             }
-                        }
-                    }
+                        },
+                        onDismiss = { viewModel.clearBanner() }
+                    )
                 }
             }
 
@@ -292,7 +299,15 @@ fun ScheduleScreen(
                         shift = shift,
                         job = job,
                         onEdit = { viewModel.openEditShiftSheet(shift) },
-                        onQuickComplete = { viewModel.openCompletePlannedSheet(shift) }
+                        onQuickComplete = { viewModel.openCompletePlannedSheet(shift) },
+                        onAlarmChipClick = {
+                            val immediateMsg = tryImmediateAlarmChipDispatch(context, shift, job)
+                            if (immediateMsg != null) {
+                                viewModel.postBanner(immediateMsg)
+                            } else {
+                                futureAlarmTarget = shift
+                            }
+                        }
                     )
                 }
             }
@@ -333,6 +348,7 @@ fun ScheduleScreen(
                     else -> existing?.status ?: ShiftStatus.PLANNED
                 },
                 initialNote = existing?.note ?: "",
+                initialAlarmMinute = existing?.alarmMinuteOfDay,
                 onCheckSingleConflicts = { d, s, e, ex -> viewModel.checkSingleConflicts(d, s, e, ex) },
                 onPreviewWeeklyConflicts = if (target.mode == ShiftEditorMode.SCHEDULE_CREATE || target.mode == ShiftEditorMode.SCHEDULE_EDIT) {
                     { anchor, days, weeks, s, e, ex ->
@@ -348,6 +364,25 @@ fun ScheduleScreen(
                 onDismiss = { viewModel.dismissSheet() }
             )
         }
+    }
+
+    futureAlarmTarget?.let { targetShift ->
+        val targetJob = state.allJobsById[targetShift.jobId]
+        FutureShiftAlarmDialog(
+            shift = targetShift,
+            job = targetJob,
+            onDismiss = { futureAlarmTarget = null },
+            onSetWeeklyAlarm = {
+                viewModel.postBanner(dispatchWeeklyAlarmFromChip(context, targetShift, targetJob))
+                futureAlarmTarget = null
+            },
+            onOpenClockApp = {
+                if (!AlarmClockLinker.openClockApp(context)) {
+                    viewModel.postBanner("Không tìm thấy ứng dụng Đồng hồ trên thiết bị.")
+                }
+                futureAlarmTarget = null
+            }
+        )
     }
 }
 
@@ -581,7 +616,8 @@ private fun ScheduleShiftCard(
     shift: Shift,
     job: Job?,
     onEdit: () -> Unit,
-    onQuickComplete: () -> Unit
+    onQuickComplete: () -> Unit,
+    onAlarmChipClick: () -> Unit
 ) {
     val jobColor = Formatters.parseColorHex(job?.colorHex ?: "#0A6B4C")
     val isPaidJob = job?.isPaid != false
@@ -731,18 +767,32 @@ private fun ScheduleShiftCard(
                     )
                 }
 
-                if (isPaidJob && !isCompleted) {
+                val visibleAlarmMin = shift.alarmMinuteOfDay.takeIf { shift.status == ShiftStatus.PLANNED }
+                if (visibleAlarmMin != null || (isPaidJob && !isCompleted)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
-                            onClick = onQuickComplete,
-                            shape = WorkPayShapes.button
-                        ) {
-                            Icon(WorkPayIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Chốt ca này", maxLines = 1, fontWeight = FontWeight.Bold)
+                        if (visibleAlarmMin != null) {
+                            ShiftAlarmBadgeChip(
+                                alarmMinuteOfDay = visibleAlarmMin,
+                                startMinuteOfDay = shift.startMinuteOfDay,
+                                onClick = onAlarmChipClick
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.width(1.dp))
+                        }
+
+                        if (isPaidJob && !isCompleted) {
+                            Button(
+                                onClick = onQuickComplete,
+                                shape = WorkPayShapes.button
+                            ) {
+                                Icon(WorkPayIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Chốt ca này", maxLines = 1, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

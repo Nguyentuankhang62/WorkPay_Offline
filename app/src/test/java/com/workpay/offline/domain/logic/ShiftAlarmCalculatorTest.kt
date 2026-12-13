@@ -86,4 +86,81 @@ class ShiftAlarmCalculatorTest {
         assertNull(ShiftAlarmCalculator.computeSyncableShiftAlarmAfterJobLeadChange(pastPlanned, prevJob, newJob, today))
         assertNull(ShiftAlarmCalculator.computeSyncableShiftAlarmAfterJobLeadChange(completedShift, prevJob, newJob, today))
     }
+
+    @Test
+    fun `evaluateShiftAlarmSaveOutcome distinguishes immediate 24h, weekly repeat, deferred future, and completed`() {
+        val now = LocalDateTime.of(2026, 12, 13, 8, 30)
+
+        val repeatOutcome = ShiftAlarmCalculator.evaluateShiftAlarmSaveOutcome(
+            jobName = "Cafe",
+            shiftDate = "2026-12-20",
+            startMinuteOfDay = 360,
+            status = ShiftStatus.PLANNED,
+            alarmMinuteOfDay = 315,
+            repeatWeekly = true,
+            repeatDays = setOf(DayOfWeek.MONDAY),
+            now = now
+        )
+        assertTrue(repeatOutcome is ShiftAlarmSaveOutcome.DispatchNow)
+        assertEquals(arrayListOf(Calendar.MONDAY), (repeatOutcome as ShiftAlarmSaveOutcome.DispatchNow).weekdaysCalendarDays)
+
+        val soonOutcome = ShiftAlarmCalculator.evaluateShiftAlarmSaveOutcome(
+            jobName = "Cafe",
+            shiftDate = "2026-12-14",
+            startMinuteOfDay = 360,
+            status = ShiftStatus.PLANNED,
+            alarmMinuteOfDay = 315,
+            repeatWeekly = false,
+            repeatDays = emptySet(),
+            now = now
+        )
+        assertTrue(soonOutcome is ShiftAlarmSaveOutcome.DispatchNow)
+        assertNull((soonOutcome as ShiftAlarmSaveOutcome.DispatchNow).weekdaysCalendarDays)
+
+        val farOutcome = ShiftAlarmCalculator.evaluateShiftAlarmSaveOutcome(
+            jobName = "Cafe",
+            shiftDate = "2026-12-25",
+            startMinuteOfDay = 360,
+            status = ShiftStatus.PLANNED,
+            alarmMinuteOfDay = 315,
+            repeatWeekly = false,
+            repeatDays = emptySet(),
+            now = now
+        )
+        assertEquals(ShiftAlarmSaveOutcome.DeferredFutureShift(315), farOutcome)
+
+        val completedOutcome = ShiftAlarmCalculator.evaluateShiftAlarmSaveOutcome(
+            jobName = "Cafe",
+            shiftDate = "2026-12-14",
+            startMinuteOfDay = 360,
+            status = ShiftStatus.COMPLETED,
+            alarmMinuteOfDay = 315,
+            repeatWeekly = false,
+            repeatDays = emptySet(),
+            now = now
+        )
+        assertEquals(ShiftAlarmSaveOutcome.None, completedOutcome)
+    }
+
+    @Test
+    fun `shouldSuggestOpenClockOnShiftChange triggers only on delete or alarm modification of planned alarmed shift`() {
+        val existingWithAlarm = Shift(
+            id = 5L, jobId = 1L, date = "2026-12-14",
+            startMinuteOfDay = 360, endMinuteOfDay = 660, hourlyRateSnapshot = 25_000L,
+            status = ShiftStatus.PLANNED, alarmMinuteOfDay = 315
+        )
+        val existingWithoutAlarm = existingWithAlarm.copy(alarmMinuteOfDay = null)
+
+        // Xóa ca có báo thức -> nhắc Mở Đồng hồ
+        assertTrue(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithAlarm, null, null, null))
+        // Tắt hoặc đổi giờ báo thức trên ca dự kiến -> nhắc Mở Đồng hồ
+        assertTrue(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithAlarm, 360, null, ShiftStatus.PLANNED))
+        assertTrue(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithAlarm, 360, 300, ShiftStatus.PLANNED))
+        // Chỉ sửa ghi chú (giờ bắt đầu & giờ báo thức không đổi) -> không làm phiền
+        assertFalse(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithAlarm, 360, 315, ShiftStatus.PLANNED))
+        // Chốt công ca vừa làm -> không cần nhắc xóa báo thức cũ
+        assertFalse(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithAlarm, 360, null, ShiftStatus.COMPLETED))
+        // Ca vốn không có báo thức -> không nhắc
+        assertFalse(ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(existingWithoutAlarm, null, null, null))
+    }
 }

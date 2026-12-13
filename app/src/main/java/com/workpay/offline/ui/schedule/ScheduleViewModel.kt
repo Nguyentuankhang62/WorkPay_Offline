@@ -5,14 +5,22 @@ import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ConflictDetector
 import com.workpay.offline.domain.logic.SafeguardRules
+import com.workpay.offline.domain.logic.ShiftAlarmCalculator
+import com.workpay.offline.domain.logic.ShiftAlarmSaveOutcome
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
 import com.workpay.offline.domain.model.ShiftStatus
 import com.workpay.offline.domain.model.ShiftTemplate
+import com.workpay.offline.notification.AlarmClockLinker
+import com.workpay.offline.notification.AlarmDispatchResult
+import com.workpay.offline.notification.AlarmSyncCommand
+import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSubmission
+import com.workpay.offline.ui.common.UiBannerState
 import com.workpay.offline.ui.common.WeeklyConflictPreview
+import com.workpay.offline.ui.common.formatDispatchFeedback
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,7 +48,8 @@ data class ScheduleUiState(
     val shiftsByDate: Map<String, List<Shift>> = emptyMap(),
     val selectedDayShifts: List<Shift> = emptyList(),
     val sheetTarget: ScheduleSheetTarget? = null,
-    val bannerMessage: String? = null
+    val banner: UiBannerState? = null,
+    val pendingAlarmSync: AlarmSyncCommand? = null
 )
 
 /**
@@ -55,7 +64,8 @@ class ScheduleViewModel(
     private val displayedMonthFlow = MutableStateFlow(YearMonth.now())
     private val monthExpandedFlow = MutableStateFlow(false)
     private val sheetTargetFlow = MutableStateFlow<ScheduleSheetTarget?>(null)
-    private val bannerFlow = MutableStateFlow<String?>(null)
+    private val bannerFlow = MutableStateFlow<UiBannerState?>(null)
+    private val pendingAlarmSyncFlow = MutableStateFlow<AlarmSyncCommand?>(null)
 
     // Quan sát rộng thêm 7 ngày hai đầu tháng để thanh tuần giao tháng luôn đủ dữ liệu chấm màu
     private val visibleShiftsFlow = displayedMonthFlow.flatMapLatest { ym ->
@@ -69,11 +79,13 @@ class ScheduleViewModel(
         displayedMonthFlow,
         monthExpandedFlow,
         combine(repository.observeAllJobs(), repository.observeAllTemplates()) { j, t -> j to t },
-        combine(visibleShiftsFlow, sheetTargetFlow, bannerFlow) { a, b, c -> Triple(a, b, c) }
-    ) { selDate, dispMonth, expanded, (allJobs, templates), triple ->
+        combine(visibleShiftsFlow, sheetTargetFlow, bannerFlow, pendingAlarmSyncFlow) { a, b, c, d ->
+            Quad(a, b, c, d)
+        }
+    ) { selDate, dispMonth, expanded, (allJobs, templates), quad ->
         val jobsById = allJobs.associateBy { it.id }
         val activeJobs = allJobs.filter { it.isActive }
-        val grouped = triple.first.groupBy { it.date }
+        val grouped = quad.first.groupBy { it.date }
         val dayShifts = grouped[selDate.toString()].orEmpty().sortedBy { it.startMinuteOfDay }
 
         ScheduleUiState(
@@ -85,8 +97,9 @@ class ScheduleViewModel(
             shiftTemplates = templates,
             shiftsByDate = grouped,
             selectedDayShifts = dayShifts,
-            sheetTarget = triple.second,
-            bannerMessage = triple.third
+            sheetTarget = quad.second,
+            banner = quad.third,
+            pendingAlarmSync = quad.fourth
         )
     }.stateIn(
         scope = viewModelScope,
@@ -229,6 +242,8 @@ class ScheduleViewModel(
                 }
 
                 if (targetDates.isNotEmpty()) {
+                    val targetStatus = if (job.isPaid) submission.status else ShiftStatus.PLANNED
+                    val targetAlarm = if (targetStatus == ShiftStatus.PLANNED) submission.alarmMinuteOfDay else null
                     // Nếu đang chỉnh sửa một lịch sẵn có -> cập nhật chính lịch đó nếu ngày gốc hợp lệ, các tuần sau tạo mới
                     val toSave = targetDates.map { dateStr ->
                         val reuseExistingId = if (submission.shiftId > 0L && dateStr == submission.date) {
@@ -245,8 +260,9 @@ class ScheduleViewModel(
                             hourlyRateSnapshot = rateSnapshot,
                             multiplier = submission.multiplier,
                             bonusAmount = submission.bonusAmount,
-                            status = if (job.isPaid) submission.status else ShiftStatus.PLANNED,
-                            note = submission.note
+                            status = targetStatus,
+                            note = submission.note,
+                            alarmMinuteOfDay = targetAlarm
                         )
                     }
                     val updates = toSave.filter { it.id > 0L }
@@ -255,7 +271,23 @@ class ScheduleViewModel(
                     if (inserts.isNotEmpty()) {
                         repository.saveShiftsBatch(inserts)
                     }
-                    bannerFlow.value = "Đã lưu và lặp ${toSave.size} buổi lịch cho ${job.name}."
+                    val suggestClock = ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(
+                        existingShift = existing,
+                        newStartMinuteOfDay = submission.startMinuteOfDay,
+                        newAlarmMinuteOfDay = targetAlarm,
+                        newStatus = targetStatus
+                    )
+                    applyAlarmOutcomeOnSave(
+                        baseMessage = "Đã lưu và lặp ${toSave.size} buổi lịch cho ${job.name}.",
+                        jobName = job.name,
+                        shiftDate = targetDates.first(),
+                        startMinuteOfDay = submission.startMinuteOfDay,
+                        status = targetStatus,
+                        alarmMinuteOfDay = targetAlarm,
+                        repeatWeekly = true,
+                        repeatDays = submission.repeatDays,
+                        suggestOpenClock = suggestClock
+                    )
                     selectDate(LocalDate.parse(targetDates.first()))
                 }
             } else {
@@ -266,9 +298,11 @@ class ScheduleViewModel(
                     excludeShiftId = submission.shiftId.takeIf { it > 0L }
                 )
                 if (!SafeguardRules.canPersistSingleShift(conflicts, allowPlannedOverride = false)) {
-                    bannerFlow.value = "Không thể lưu: Lịch bị trùng với ${conflicts.first().conflictingJobName}!"
+                    bannerFlow.value = UiBannerState("Không thể lưu: Lịch bị trùng với ${conflicts.first().conflictingJobName}!")
                     return@launch
                 }
+                val targetStatus = if (job.isPaid) submission.status else ShiftStatus.PLANNED
+                val targetAlarm = if (targetStatus == ShiftStatus.PLANNED) submission.alarmMinuteOfDay else null
                 val shift = Shift(
                     id = submission.shiftId,
                     jobId = job.id,
@@ -278,15 +312,33 @@ class ScheduleViewModel(
                     hourlyRateSnapshot = rateSnapshot,
                     multiplier = submission.multiplier,
                     bonusAmount = submission.bonusAmount,
-                    status = if (job.isPaid) submission.status else ShiftStatus.PLANNED,
-                    note = submission.note
+                    status = targetStatus,
+                    note = submission.note,
+                    alarmMinuteOfDay = targetAlarm
                 )
                 repository.saveShift(shift)
-                bannerFlow.value = if (uiState.value.sheetTarget?.mode == ShiftEditorMode.COMPLETE_PLANNED) {
+                val baseMsg = if (uiState.value.sheetTarget?.mode == ShiftEditorMode.COMPLETE_PLANNED) {
                     "Đã chốt công ca ${job.name}!"
                 } else {
                     "Đã lưu lịch ${job.name}."
                 }
+                val suggestClock = ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(
+                    existingShift = existing,
+                    newStartMinuteOfDay = submission.startMinuteOfDay,
+                    newAlarmMinuteOfDay = targetAlarm,
+                    newStatus = targetStatus
+                )
+                applyAlarmOutcomeOnSave(
+                    baseMessage = baseMsg,
+                    jobName = job.name,
+                    shiftDate = submission.date,
+                    startMinuteOfDay = submission.startMinuteOfDay,
+                    status = targetStatus,
+                    alarmMinuteOfDay = targetAlarm,
+                    repeatWeekly = false,
+                    repeatDays = emptySet(),
+                    suggestOpenClock = suggestClock
+                )
                 selectDate(LocalDate.parse(submission.date))
             }
             sheetTargetFlow.value = null
@@ -295,16 +347,31 @@ class ScheduleViewModel(
 
     fun deleteShift(shiftId: Long) {
         viewModelScope.launch {
+            val targetShift = uiState.value.selectedDayShifts.firstOrNull { it.id == shiftId }
+                ?: uiState.value.sheetTarget?.existingShift?.takeIf { it.id == shiftId }
             repository.deleteShift(shiftId)
             sheetTargetFlow.value = null
-            bannerFlow.value = "Đã xóa lịch."
+            val suggestClock = ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(
+                existingShift = targetShift,
+                newStartMinuteOfDay = null,
+                newAlarmMinuteOfDay = null,
+                newStatus = null
+            )
+            bannerFlow.value = if (suggestClock) {
+                UiBannerState(
+                    message = "Đã xóa lịch. Nếu trước đó đã cài báo thức, hãy mở Đồng hồ để tắt chuông cũ.",
+                    showOpenClockAction = true
+                )
+            } else {
+                UiBannerState("Đã xóa lịch.")
+            }
         }
     }
 
     fun saveShiftTemplate(template: ShiftTemplate) {
         viewModelScope.launch {
             repository.saveShiftTemplate(template)
-            bannerFlow.value = "Đã lưu nút ca mẫu \"${template.name}\""
+            bannerFlow.value = UiBannerState("Đã lưu nút ca mẫu \"${template.name}\"")
         }
     }
 
@@ -314,7 +381,77 @@ class ScheduleViewModel(
         }
     }
 
+    fun onAlarmSyncDispatched(command: AlarmSyncCommand, result: AlarmDispatchResult) {
+        pendingAlarmSyncFlow.value = null
+        val current = bannerFlow.value
+        val resultMsg = formatDispatchFeedback(result, command.confirmationMessage)
+        bannerFlow.value = UiBannerState(
+            message = resultMsg,
+            showOpenClockAction = current?.showOpenClockAction == true || result != AlarmDispatchResult.Dispatched
+        )
+    }
+
+    fun postBanner(message: String, showOpenClockAction: Boolean = false) {
+        bannerFlow.value = UiBannerState(message, showOpenClockAction)
+    }
+
     fun clearBanner() {
         bannerFlow.value = null
     }
+
+    private fun applyAlarmOutcomeOnSave(
+        baseMessage: String,
+        jobName: String,
+        shiftDate: String,
+        startMinuteOfDay: Int,
+        status: ShiftStatus,
+        alarmMinuteOfDay: Int?,
+        repeatWeekly: Boolean,
+        repeatDays: Set<DayOfWeek>,
+        suggestOpenClock: Boolean
+    ) {
+        val outcome = ShiftAlarmCalculator.evaluateShiftAlarmSaveOutcome(
+            jobName = jobName,
+            shiftDate = shiftDate,
+            startMinuteOfDay = startMinuteOfDay,
+            status = status,
+            alarmMinuteOfDay = alarmMinuteOfDay,
+            repeatWeekly = repeatWeekly,
+            repeatDays = repeatDays
+        )
+        when (outcome) {
+            is ShiftAlarmSaveOutcome.DispatchNow -> {
+                val spec = AlarmClockLinker.buildAlarmIntentSpec(
+                    alarmMinuteOfDay = outcome.alarmMinuteOfDay,
+                    label = outcome.label,
+                    weekdaysCalendarDays = outcome.weekdaysCalendarDays
+                )
+                val timeStr = Formatters.formatMinuteOfDay(outcome.alarmMinuteOfDay)
+                val confirmMsg = if (outcome.weekdaysCalendarDays != null) {
+                    "$baseMessage Đã đồng bộ báo thức $timeStr theo thứ sang Đồng hồ."
+                } else {
+                    "$baseMessage Đã cài báo thức $timeStr trên ứng dụng Đồng hồ."
+                }
+                bannerFlow.value = UiBannerState(baseMessage, suggestOpenClock)
+                pendingAlarmSyncFlow.value = AlarmSyncCommand(spec, confirmMsg)
+            }
+            is ShiftAlarmSaveOutcome.DeferredFutureShift -> {
+                val timeStr = Formatters.formatMinuteOfDay(outcome.alarmMinuteOfDay)
+                bannerFlow.value = UiBannerState(
+                    message = "$baseMessage Đã lưu giờ báo thức dự kiến $timeStr (chạm chip báo thức khi gần ngày làm để đẩy sang Đồng hồ).",
+                    showOpenClockAction = suggestOpenClock
+                )
+            }
+            ShiftAlarmSaveOutcome.None -> {
+                val msg = if (suggestOpenClock) {
+                    "$baseMessage Nếu cần tắt báo thức cũ cho ca này, hãy mở Đồng hồ."
+                } else {
+                    baseMessage
+                }
+                bannerFlow.value = UiBannerState(msg, suggestOpenClock)
+            }
+        }
+    }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
