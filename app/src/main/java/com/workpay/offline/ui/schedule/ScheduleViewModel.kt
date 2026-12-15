@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ConflictDetector
+import com.workpay.offline.domain.logic.OcrBatchImportMath
+import com.workpay.offline.domain.logic.OcrImportDraftItem
 import com.workpay.offline.domain.logic.RecurringShiftMatcher
 import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.logic.ShiftAlarmCalculator
@@ -468,6 +470,67 @@ class ScheduleViewModel(
 
     fun dismissRecurringSync() {
         pendingRecurringSyncFlow.value = null
+    }
+
+    suspend fun loadExistingShiftsForDates(dates: List<LocalDate>): List<Shift> {
+        if (dates.isEmpty()) return emptyList()
+        val minDate = dates.minOrNull()!!.minusDays(1).toString()
+        val maxDate = dates.maxOrNull()!!.plusDays(1).toString()
+        return repository.getShiftsInRangeOnce(minDate, maxDate)
+    }
+
+    fun importOcrShifts(drafts: List<OcrImportDraftItem>, repeatWeeks: Int) {
+        if (drafts.isEmpty()) return
+        viewModelScope.launch {
+            val safeWeeks = repeatWeeks.coerceIn(1, 12)
+            val allCandidateDates = drafts.flatMap { d ->
+                (0 until safeWeeks).map { w -> d.date.plusWeeks(w.toLong()) }
+            }
+            val existingShifts = loadExistingShiftsForDates(allCandidateDates)
+            val jobsById = uiState.value.allJobsById
+            val plan = OcrBatchImportMath.buildBatchImportPlan(
+                drafts = drafts,
+                repeatWeeks = safeWeeks,
+                jobsById = jobsById,
+                existingNearbyShifts = existingShifts
+            )
+
+            if (plan.shiftsToInsert.isEmpty()) {
+                bannerFlow.value = UiBannerState(
+                    "Không lưu được ca nào vì tất cả ${plan.skippedConflictDescriptions.size} ca đã bị trùng giờ với lịch hiện tại."
+                )
+                return@launch
+            }
+
+            repository.saveShiftsBatch(plan.shiftsToInsert)
+            val hasAnyAlarm = plan.shiftsToInsert.any { it.alarmMinuteOfDay != null }
+            val skippedSuffix = if (plan.skippedConflictDescriptions.isNotEmpty()) {
+                " Bỏ qua ${plan.skippedConflictDescriptions.size} ca bị trùng giờ."
+            } else {
+                ""
+            }
+            val msg = "Đã quét và thêm ${plan.shiftsToInsert.size} ca vào lịch.$skippedSuffix"
+
+            val firstDate = runCatching { LocalDate.parse(plan.shiftsToInsert.first().date) }.getOrNull()
+            if (firstDate != null) {
+                selectDate(firstDate)
+            }
+
+            val spec = plan.nearestAlarmSpec
+            if (spec != null && plan.nearestAlarmMinute != null) {
+                val timeStr = Formatters.formatMinuteOfDay(plan.nearestAlarmMinute)
+                bannerFlow.value = UiBannerState(msg, showOpenClockAction = true)
+                pendingAlarmSyncFlow.value = AlarmSyncCommand(
+                    spec = spec,
+                    confirmationMessage = "$msg Đã cài báo thức gần nhất $timeStr trên Đồng hồ."
+                )
+            } else {
+                bannerFlow.value = UiBannerState(
+                    message = if (hasAnyAlarm) "$msg Chạm chip báo thức trên từng ca để đẩy sang Đồng hồ." else msg,
+                    showOpenClockAction = hasAnyAlarm
+                )
+            }
+        }
     }
 
     fun confirmRecurringSync(selectedTargetIds: Set<Long>) {
