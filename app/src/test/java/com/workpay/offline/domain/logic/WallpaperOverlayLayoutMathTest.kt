@@ -74,4 +74,43 @@ class WallpaperOverlayLayoutMathTest {
         assertTrue(safeNaN.rightPx > safeNaN.leftPx)
         assertTrue(safeNaN.bottomPx > safeNaN.topPx)
     }
+
+    @Test
+    fun computeDecodePlan_boundsExtremeAspectRatiosAndRespectsExifRotation() {
+        // Ảnh cuộn màn hình cực dài (1080 x 14000) -> phải downsample mạnh để không vượt giới hạn GPU texture 2048px
+        val longScreenshotPlan = WallpaperOverlayLayoutMath.computeDecodePlan(
+            rawWidth = 1080,
+            rawHeight = 14000,
+            swapAxesForExifRotation = false,
+            targetWidth = 720,
+            targetHeight = 1600,
+            maxLongEdgePx = 2048
+        )
+        assertTrue(longScreenshotPlan.inSampleSize >= 8)
+        assertTrue((14000 / longScreenshotPlan.inSampleSize) <= 2048)
+
+        // Ảnh 12MP xoay EXIF 90 độ (raw 4000x3000 -> sau xoay thành 3000x4000) cho bản xem trước 720x1600
+        val previewCameraPlan = WallpaperOverlayLayoutMath.computeDecodePlan(
+            rawWidth = 4000,
+            rawHeight = 3000,
+            swapAxesForExifRotation = true,
+            targetWidth = 720,
+            targetHeight = 1600,
+            maxLongEdgePx = 2048
+        )
+        assertEquals(2, previewCameraPlan.inSampleSize)
+        assertEquals(1.0f, previewCameraPlan.postScale, 0.001f)
+
+        // Ảnh 48MP (8000x6000 xoay 90 độ -> 6000x8000) cho bản xuất 1080x2400
+        val outputHighResPlan = WallpaperOverlayLayoutMath.computeDecodePlan(
+            rawWidth = 8000,
+            rawHeight = 6000,
+            swapAxesForExifRotation = true,
+            targetWidth = 1080,
+            targetHeight = 2400,
+            maxLongEdgePx = 4096
+        )
+        assertEquals(2, outputHighResPlan.inSampleSize)
+        assertEquals(1.0f, outputHighResPlan.postScale, 0.001f)
+    }
 }

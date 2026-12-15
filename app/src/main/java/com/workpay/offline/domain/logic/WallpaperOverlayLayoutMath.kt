@@ -15,6 +15,11 @@ data class OverlayBoxLayout(
     val widthFraction: Float
 )
 
+data class BitmapDecodePlan(
+    val inSampleSize: Int,
+    val postScale: Float
+)
+
 object WallpaperOverlayLayoutMath {
 
     const val REFERENCE_WIDTH_PX = 1080f
@@ -116,5 +121,41 @@ object WallpaperOverlayLayoutMath {
             topRatio = nextTop,
             widthFraction = nextWidth
         )
+    }
+
+    /**
+     * Tính mức inSampleSize (lũy thừa 2) và hệ số co bổ sung (nếu tỷ lệ ảnh quá dị biệt)
+     * dựa theo chiều đã xoay EXIF, bảo đảm ảnh không bao giờ vượt maxLongEdgePx gây OOM / lỗi GPU texture.
+     */
+    fun computeDecodePlan(
+        rawWidth: Int,
+        rawHeight: Int,
+        swapAxesForExifRotation: Boolean,
+        targetWidth: Int,
+        targetHeight: Int,
+        maxLongEdgePx: Int
+    ): BitmapDecodePlan {
+        if (rawWidth <= 0 || rawHeight <= 0 || maxLongEdgePx <= 0) {
+            return BitmapDecodePlan(inSampleSize = 1, postScale = 1f)
+        }
+        val orientedW = if (swapAxesForExifRotation) rawHeight else rawWidth
+        val orientedH = if (swapAxesForExifRotation) rawWidth else rawHeight
+        val maxOrientedEdge = maxOf(orientedW, orientedH)
+
+        var sampleSize = 1
+        while (
+            ((orientedW / (sampleSize * 2)) >= targetWidth && (orientedH / (sampleSize * 2)) >= targetHeight) ||
+            (maxOrientedEdge / sampleSize) > maxLongEdgePx
+        ) {
+            sampleSize *= 2
+        }
+
+        val sampledMaxEdge = maxOrientedEdge.toFloat() / sampleSize.toFloat()
+        val postScale = if (sampledMaxEdge > maxLongEdgePx.toFloat()) {
+            (maxLongEdgePx.toFloat() / sampledMaxEdge).coerceIn(0.05f, 1f)
+        } else {
+            1f
+        }
+        return BitmapDecodePlan(inSampleSize = sampleSize, postScale = postScale)
     }
 }

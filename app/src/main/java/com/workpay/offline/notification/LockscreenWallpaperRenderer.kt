@@ -32,7 +32,13 @@ object LockscreenWallpaperRenderer {
     const val TARGET_HEIGHT = 2400
 
     fun decodePreviewBitmap(context: Context, imageUri: Uri): Bitmap? {
-        return decodeScaledBitmap(context, imageUri, maxWidth = 720, maxHeight = 1600)
+        return decodeScaledBitmap(
+            context = context,
+            uri = imageUri,
+            maxWidth = 720,
+            maxHeight = 1600,
+            maxLongEdgePx = 2048
+        )
     }
 
     fun applyWeekScheduleToLockscreenWallpaper(
@@ -41,8 +47,13 @@ object LockscreenWallpaperRenderer {
         columns: List<WeekWidgetDayColumn>,
         appearance: AppAppearanceConfig
     ) {
-        val rawBitmap = decodeScaledBitmap(context, imageUri, maxWidth = TARGET_WIDTH, maxHeight = TARGET_HEIGHT)
-            ?: error("Không thể đọc file ảnh đã chọn.")
+        val rawBitmap = decodeScaledBitmap(
+            context = context,
+            uri = imageUri,
+            maxWidth = TARGET_WIDTH,
+            maxHeight = TARGET_HEIGHT,
+            maxLongEdgePx = 4096
+        ) ?: error("Không thể đọc file ảnh đã chọn.")
 
         val output = Bitmap.createBitmap(TARGET_WIDTH, TARGET_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -184,7 +195,8 @@ object LockscreenWallpaperRenderer {
         context: Context,
         uri: Uri,
         maxWidth: Int,
-        maxHeight: Int
+        maxHeight: Int,
+        maxLongEdgePx: Int
     ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -192,17 +204,7 @@ object LockscreenWallpaperRenderer {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        var sampleSize = 1
-        while (bounds.outWidth / sampleSize > maxWidth * 2 && bounds.outHeight / sampleSize > maxHeight * 2) {
-            sampleSize *= 2
-        }
-
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return null
-
-        // Xoay đúng chiều ảnh EXIF nếu chụp từ camera điện thoại
+        // Đọc EXIF trước khi tính inSampleSize để đúng với chiều hiển thị thực tế
         val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
             runCatching {
                 ExifInterface(stream).getAttributeInt(
@@ -218,12 +220,41 @@ object LockscreenWallpaperRenderer {
             ExifInterface.ORIENTATION_ROTATE_270 -> 270f
             else -> 0f
         }
-        if (rotationDegrees == 0f) return decoded
+        val swapAxes = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+            orientation == ExifInterface.ORIENTATION_ROTATE_270
 
-        val rotMatrix = Matrix().apply { postRotate(rotationDegrees) }
-        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, rotMatrix, true)
-        if (rotated != decoded && !decoded.isRecycled) decoded.recycle()
-        return rotated
+        val plan = WallpaperOverlayLayoutMath.computeDecodePlan(
+            rawWidth = bounds.outWidth,
+            rawHeight = bounds.outHeight,
+            swapAxesForExifRotation = swapAxes,
+            targetWidth = maxWidth,
+            targetHeight = maxHeight,
+            maxLongEdgePx = maxLongEdgePx
+        )
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = plan.inSampleSize }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        if (rotationDegrees == 0f && plan.postScale >= 0.999f) return decoded
+
+        val matrix = Matrix().apply {
+            if (plan.postScale < 0.999f) postScale(plan.postScale, plan.postScale)
+            if (rotationDegrees != 0f) postRotate(rotationDegrees)
+        }
+        return try {
+            val transformed = Bitmap.createBitmap(
+                decoded, 0, 0, decoded.width, decoded.height, matrix, true
+            )
+            if (transformed !== decoded && !decoded.isRecycled) {
+                decoded.recycle()
+            }
+            transformed
+        } catch (t: Throwable) {
+            if (!decoded.isRecycled) decoded.recycle()
+            throw t
+        }
     }
 
     fun buildColumnsForToday(shifts: List<Shift>, jobs: List<Job>): List<WeekWidgetDayColumn> {
