@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ConflictDetector
+import com.workpay.offline.domain.logic.RecurringShiftMatcher
 import com.workpay.offline.domain.logic.SafeguardRules
 import com.workpay.offline.domain.logic.ShiftAlarmCalculator
 import com.workpay.offline.domain.logic.ShiftAlarmSaveOutcome
+import com.workpay.offline.domain.logic.ShiftEditPatch
+import com.workpay.offline.domain.logic.SimilarShiftCandidate
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
 import com.workpay.offline.domain.model.ShiftConflict
@@ -38,6 +41,15 @@ data class ScheduleSheetTarget(
     val existingShift: Shift? = null
 )
 
+data class PendingRecurringSyncState(
+    val originalShift: Shift,
+    val editedDate: String,
+    val job: Job,
+    val patch: ShiftEditPatch,
+    val candidates: List<SimilarShiftCandidate>,
+    val summaryLines: List<String>
+)
+
 data class ScheduleUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val displayedMonth: YearMonth = YearMonth.now(),
@@ -49,7 +61,8 @@ data class ScheduleUiState(
     val selectedDayShifts: List<Shift> = emptyList(),
     val sheetTarget: ScheduleSheetTarget? = null,
     val banner: UiBannerState? = null,
-    val pendingAlarmSync: AlarmSyncCommand? = null
+    val pendingAlarmSync: AlarmSyncCommand? = null,
+    val pendingRecurringSync: PendingRecurringSyncState? = null
 )
 
 /**
@@ -66,6 +79,7 @@ class ScheduleViewModel(
     private val sheetTargetFlow = MutableStateFlow<ScheduleSheetTarget?>(null)
     private val bannerFlow = MutableStateFlow<UiBannerState?>(null)
     private val pendingAlarmSyncFlow = MutableStateFlow<AlarmSyncCommand?>(null)
+    private val pendingRecurringSyncFlow = MutableStateFlow<PendingRecurringSyncState?>(null)
 
     // Quan sát rộng thêm 7 ngày hai đầu tháng để thanh tuần giao tháng luôn đủ dữ liệu chấm màu
     private val visibleShiftsFlow = displayedMonthFlow.flatMapLatest { ym ->
@@ -79,13 +93,19 @@ class ScheduleViewModel(
         displayedMonthFlow,
         monthExpandedFlow,
         combine(repository.observeAllJobs(), repository.observeAllTemplates()) { j, t -> j to t },
-        combine(visibleShiftsFlow, sheetTargetFlow, bannerFlow, pendingAlarmSyncFlow) { a, b, c, d ->
-            Quad(a, b, c, d)
+        combine(
+            visibleShiftsFlow,
+            sheetTargetFlow,
+            bannerFlow,
+            pendingAlarmSyncFlow,
+            pendingRecurringSyncFlow
+        ) { a, b, c, d, e ->
+            Quintuple(a, b, c, d, e)
         }
-    ) { selDate, dispMonth, expanded, (allJobs, templates), quad ->
+    ) { selDate, dispMonth, expanded, (allJobs, templates), extras ->
         val jobsById = allJobs.associateBy { it.id }
         val activeJobs = allJobs.filter { it.isActive }
-        val grouped = quad.first.groupBy { it.date }
+        val grouped = extras.first.groupBy { it.date }
         val dayShifts = grouped[selDate.toString()].orEmpty().sortedBy { it.startMinuteOfDay }
 
         ScheduleUiState(
@@ -97,9 +117,10 @@ class ScheduleViewModel(
             shiftTemplates = templates,
             shiftsByDate = grouped,
             selectedDayShifts = dayShifts,
-            sheetTarget = quad.second,
-            banner = quad.third,
-            pendingAlarmSync = quad.fourth
+            sheetTarget = extras.second,
+            banner = extras.third,
+            pendingAlarmSync = extras.fourth,
+            pendingRecurringSync = extras.fifth
         )
     }.stateIn(
         scope = viewModelScope,
@@ -309,6 +330,46 @@ class ScheduleViewModel(
                 }
                 val targetStatus = if (job.isPaid) submission.status else ShiftStatus.PLANNED
                 val targetAlarm = if (targetStatus == ShiftStatus.PLANNED) submission.alarmMinuteOfDay else null
+                val currentMode = uiState.value.sheetTarget?.mode
+                if (currentMode == ShiftEditorMode.SCHEDULE_EDIT &&
+                    existing != null &&
+                    existing.id > 0L &&
+                    existing.status == ShiftStatus.PLANNED &&
+                    targetStatus == ShiftStatus.PLANNED
+                ) {
+                    val patch = RecurringShiftMatcher.computeEditPatch(
+                        originalShift = existing,
+                        editedJobId = job.id,
+                        editedRateSnapshot = rateSnapshot,
+                        editedStartMinute = submission.startMinuteOfDay,
+                        editedEndMinute = submission.endMinuteOfDay,
+                        editedMultiplier = submission.multiplier,
+                        editedBonusAmount = submission.bonusAmount,
+                        editedNote = submission.note,
+                        editedAlarmMinuteOfDay = targetAlarm
+                    )
+                    if (patch.hasAnyChange) {
+                        val todayStr = LocalDate.now().toString()
+                        val pool = repository.getPlannedShiftsFromDateOnce(todayStr)
+                        val candidates = RecurringShiftMatcher.findMatchingFuturePlannedShifts(
+                            originalShift = existing,
+                            candidateShifts = pool,
+                            todayDate = todayStr
+                        )
+                        if (candidates.isNotEmpty()) {
+                            pendingRecurringSyncFlow.value = PendingRecurringSyncState(
+                                originalShift = existing,
+                                editedDate = submission.date,
+                                job = job,
+                                patch = patch,
+                                candidates = candidates,
+                                summaryLines = RecurringShiftMatcher.summarizePatchChanges(patch, uiState.value.allJobsById)
+                            )
+                            sheetTargetFlow.value = null
+                            return@launch
+                        }
+                    }
+                }
                 val shift = Shift(
                     id = submission.shiftId,
                     jobId = job.id,
@@ -405,6 +466,85 @@ class ScheduleViewModel(
         bannerFlow.value = null
     }
 
+    fun dismissRecurringSync() {
+        pendingRecurringSyncFlow.value = null
+    }
+
+    fun confirmRecurringSync(selectedTargetIds: Set<Long>) {
+        val pending = pendingRecurringSyncFlow.value ?: return
+        pendingRecurringSyncFlow.value = null
+        viewModelScope.launch {
+            val selectedTargets = pending.candidates
+                .map { it.shift }
+                .filter { it.id in selectedTargetIds }
+
+            val nearbyShifts = if (selectedTargets.isNotEmpty() && pending.patch.timeRange != null) {
+                val minDate = minOf(pending.editedDate, selectedTargets.minOf { it.date })
+                val maxDate = maxOf(pending.editedDate, selectedTargets.maxOf { it.date })
+                val qStart = LocalDate.parse(minDate).minusDays(1).toString()
+                val qEnd = LocalDate.parse(maxDate).plusDays(1).toString()
+                repository.getShiftsInRangeOnce(qStart, qEnd)
+            } else {
+                emptyList()
+            }
+
+            val batchResult = RecurringShiftMatcher.applySyncBatch(
+                originalShift = pending.originalShift,
+                editedDate = pending.editedDate,
+                patch = pending.patch,
+                selectedTargets = selectedTargets,
+                nearbyExistingShifts = nearbyShifts,
+                jobsById = uiState.value.allJobsById
+            )
+
+            val allToPersist = listOf(batchResult.primaryShift) + batchResult.updatedTargets
+            repository.updateShiftsBatch(allToPersist)
+
+            val baseMsg = buildString {
+                if (batchResult.updatedTargets.isEmpty()) {
+                    append("Đã cập nhật lịch ${pending.job.name}.")
+                } else {
+                    append("Đã đồng bộ ${allToPersist.size} buổi lịch ${pending.job.name}.")
+                }
+                if (batchResult.skippedConflictDates.isNotEmpty()) {
+                    append(" Bỏ qua ${batchResult.skippedConflictDates.size} ngày bị trùng giờ.")
+                }
+            }
+
+            val alarmRelevantChanged = pending.patch.alarmChanged ||
+                pending.patch.timeRange != null ||
+                pending.patch.jobId != null
+            if (alarmRelevantChanged) {
+                val syncedDows = buildSet {
+                    runCatching { LocalDate.parse(batchResult.primaryShift.date).dayOfWeek }.getOrNull()?.let { add(it) }
+                    batchResult.updatedTargets.forEach { s ->
+                        runCatching { LocalDate.parse(s.date).dayOfWeek }.getOrNull()?.let { add(it) }
+                    }
+                }
+                val suggestClock = ShiftAlarmCalculator.shouldSuggestOpenClockOnShiftChange(
+                    existingShift = pending.originalShift,
+                    newStartMinuteOfDay = batchResult.primaryShift.startMinuteOfDay,
+                    newAlarmMinuteOfDay = batchResult.primaryShift.alarmMinuteOfDay,
+                    newStatus = batchResult.primaryShift.status
+                )
+                applyAlarmOutcomeOnSave(
+                    baseMessage = baseMsg,
+                    jobName = pending.job.name,
+                    shiftDate = batchResult.primaryShift.date,
+                    startMinuteOfDay = batchResult.primaryShift.startMinuteOfDay,
+                    status = batchResult.primaryShift.status,
+                    alarmMinuteOfDay = batchResult.primaryShift.alarmMinuteOfDay,
+                    repeatWeekly = batchResult.updatedTargets.isNotEmpty(),
+                    repeatDays = syncedDows,
+                    suggestOpenClock = suggestClock
+                )
+            } else {
+                bannerFlow.value = UiBannerState(baseMsg)
+            }
+            selectDate(LocalDate.parse(batchResult.primaryShift.date))
+        }
+    }
+
     private fun applyAlarmOutcomeOnSave(
         baseMessage: String,
         jobName: String,
@@ -460,4 +600,10 @@ class ScheduleViewModel(
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class Quintuple<A, B, C, D, E>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+    val fifth: E
+)
