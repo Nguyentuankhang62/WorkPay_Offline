@@ -1,6 +1,6 @@
 # WorkPay Offline
 
-Ứng dụng Android quản lý lịch làm việc cho nhiều công việc cùng lúc, lịch học, lịch cá nhân và tính lương tự động ngay trên thiết bị cá nhân bằng Kotlin và Jetpack Compose.
+Ứng dụng Android quản lý lịch làm việc cho nhiều công việc cùng lúc, lịch học, lịch cá nhân và tính lương tự động hoàn toàn ngoại tuyến ngay trên thiết bị cá nhân bằng Kotlin và Jetpack Compose.
 
 ---
 
@@ -8,11 +8,11 @@
 
 | Khu vực | Chức năng chính |
 | :--- | :--- |
-| **Tab Hôm nay** | Theo dõi lịch làm việc và lịch học trong ngày, chốt công một chạm, ghi nhanh ca phát sinh hoặc ca bù. |
-| **Tab Xếp lịch** | Chuyển đổi linh hoạt giữa xem theo tuần và cả tháng, phân biệt ca dự kiến (viền nét đứt) và ca đã chốt (nền màu đậm), cảnh báo trùng giờ kể cả ca qua đêm, hỗ trợ lặp lại hàng tuần khi tạo mới hoặc chỉnh sửa, lưu nút ca mẫu chọn nhanh. |
-| **Tab Bảng lương** | Tự động tổng hợp theo chu kỳ từ ngày 01 đến cuối tháng, lưu lịch sử các tháng cũ, tính hệ số tăng ca, thưởng nóng/tip, phụ cấp theo khung giờ ca, các khoản thưởng hoặc khấu trừ tháng, thống kê số ca theo mẫu so với ca tự điền, dự kiến lương cả tháng và khóa sinh trắc học tùy chọn. |
-| **Tab Công việc** | Thêm không giới hạn công việc và lịch học hoặc lịch cá nhân, cài đặt phụ cấp cố định theo khung giờ ca, đổi giao diện sáng tối, 6 bảng màu chủ đạo, 3 kiểu biểu tượng Material, xuất/khôi phục sao lưu JSON và xuất bảng công CSV chuẩn UTF-8 BOM mở trên Excel. |
-| **Widget và Màn hình khóa** | Thông báo lịch hôm nay và ngày mai trên thanh trạng thái, widget lịch hôm nay, widget khung 1 tuần trong suốt và tính năng ghép khung lịch tuần đè trực tiếp lên ảnh nền màn hình khóa. |
+| **Tab Hôm nay** | Theo dõi lịch làm việc và lịch học trong ngày, chốt công một chạm, ghi nhanh ca phát sinh hoặc ca bù, bật nút cài nhanh báo thức cho ca sắp tới. |
+| **Tab Xếp lịch** | Chuyển đổi linh hoạt giữa thanh tuần và lưới tháng chi tiết bằng nút bấm hoặc vuốt dọc, phân biệt ca dự kiến (viền nét đứt) và ca đã chốt (nền màu đậm), cảnh báo trùng giờ kể cả ca qua đêm, lưu nút ca mẫu chọn nhanh, lặp lại hàng tuần, đồng bộ thông minh các buổi lặp tương tự khi chỉnh sửa, cài báo thức sang ứng dụng Đồng hồ và quét ảnh lịch làm / thời khóa biểu offline để tự động điền vào lịch. |
+| **Tab Bảng lương** | Tự động tổng hợp theo chu kỳ từ ngày 01 đến cuối tháng, lưu lịch sử các tháng cũ, tính hệ số tăng ca, thưởng nóng/tip, phụ cấp theo khung giờ ca, các khoản thưởng hoặc khấu trừ tháng, thống kê số ca theo mẫu so với ca tự điền, dự kiến lương cả tháng, nút xuất nhanh file Excel (`.xlsx`) và khóa sinh trắc học tùy chọn. |
+| **Tab Công việc** | Thêm không giới hạn công việc và lịch học hoặc lịch cá nhân, cài đặt phụ cấp cố định theo khung giờ ca, đặt quy tắc báo thức mặc định trước giờ vào ca, đổi giao diện sáng tối, 6 bảng màu chủ đạo, 3 kiểu biểu tượng Material, chọn ảnh từ Bộ sưu tầm để tự kéo thả/thu phóng khung lịch tuần lên ảnh nền màn hình khóa, xuất/khôi phục sao lưu JSON và xuất bảng công Excel (`.xlsx`) hoặc CSV (UTF-8 BOM). |
+| **Widget và Thanh thông báo** | Thông báo tĩnh trên thanh thông báo gom đúng 1 tiêu đề **Hôm nay** (in đậm) và 1 tiêu đề `Ngày mai` (ẩn toàn bộ tiền lương), widget lịch hôm nay, widget khung 1 tuần trong suốt và trình chỉnh ảnh nền màn hình khóa. |
 
 ---
 
@@ -21,13 +21,25 @@
 1. **Bộ chọn giờ 3 chế độ (`TimePicker3In1Dialog`)**
    Cho phép chọn giờ bằng cách lướt bánh xe có khấc dừng, nhập trực tiếp giờ và phút từ bàn phím hoặc chạm nhanh các mốc giờ phổ biến.
 
-2. **Nút ca mẫu và phụ cấp ca tự động (`ShiftTemplate`, `ShiftAllowanceMatcher`)**
-   - Tạo sẵn các nút ca mẫu (ví dụ: ca sáng 07:00 đến 14:00) để điền nhanh khung giờ chỉ với một lần chạm, vẫn cho phép chỉnh sửa hoặc thêm ca ngoài khung mẫu.
+2. **Nút ca mẫu, phụ cấp ca và đồng bộ ca lặp (`ShiftTemplate`, `ShiftAllowanceMatcher`, `RecurringShiftMatcher`)**
+   - Tạo sẵn các nút ca mẫu (ví dụ: ca sáng 07:00–14:00) để điền nhanh khung giờ chỉ với một lần chạm, vẫn cho phép chỉnh sửa hoặc thêm ca ngoài khung mẫu.
    - Thiết lập khung giờ hưởng phụ cấp cố định cho từng công việc; khi tạo hoặc cập nhật phụ cấp, hệ thống tự động điền và đồng bộ vào bảng lương.
+   - Khi chỉnh sửa một ca dự kiến (`PLANNED`) có các buổi tương tự từ hôm nay trở về sau, hệ thống cho chọn áp dụng cho riêng buổi đó, tất cả các buổi cùng thứ tuần sau hoặc tick chọn từng buổi cụ thể.
 
-3. **Lịch tuần trên màn hình khóa (`LockscreenWallpaperRenderer` và `WorkPayWeekWidgetProvider`)**
-   - Chọn một bức ảnh bất kỳ để hệ thống vẽ khung lịch 7 ngày trong suốt đè trực tiếp lên ảnh và đặt làm ảnh nền màn hình khóa.
+3. **Liên kết ứng dụng Đồng hồ hệ thống (`AlarmClockLinker`, `ShiftAlarmCalculator`)**
+   - Thiết lập báo trước `X` phút mặc định cho từng công việc/lịch học hoặc chỉnh giờ báo thức riêng cho từng ca.
+   - Đồng bộ trực tiếp sang ứng dụng Đồng hồ mặc định qua chuẩn `AlarmClock.ACTION_SET_ALARM` khi tạo lịch lặp theo thứ hoặc ca sắp tới trong 24 giờ, không chạy dịch vụ ngầm gây hao pin.
+
+4. **Quét ảnh lịch làm và thời khóa biểu offline (`OcrBitmapScanner`, `ScheduleOcrParser`)**
+   - Xin phép quyền Camera / Bộ sưu tầm ảnh rõ ràng trước khi sử dụng; ảnh chụp tạm từ Camera được tự động xóa ngay sau khi quét xong.
+   - Chạy nhận diện chữ hoàn toàn trên thiết bị bằng ML Kit đóng gói sẵn, hỗ trợ xoay ảnh `90°`, bóc tách cả bảng phân ca nhiều nhân viên (có lọc theo tên hàng nhân viên) lẫn bảng thời khóa biểu lưới theo cột thứ và ngày, tự kiểm tra trùng giờ trước khi lưu hàng loạt.
+
+5. **Lịch tuần trên màn hình khóa (`LockscreenWallpaperRenderer`, `LockscreenWallpaperEditorDialog`, `WorkPayWeekWidgetProvider`)**
+   - Xin phép quyền truy cập Bộ sưu tầm ảnh theo đúng phiên bản Android, cho phép xem trước trực quan, kéo thả vị trí và phóng to/thu nhỏ khung lịch 7 ngày trong suốt trước khi đặt riêng cho ảnh nền Màn hình khóa (`WallpaperManager.FLAG_LOCK`).
    - Hỗ trợ widget khung tuần và widget hôm nay đặt ngoài màn hình chính hoặc màn hình khóa.
+
+6. **Xuất bảng lương Excel chuẩn văn phòng (`ExcelXlsxExporter`)**
+   - Tạo trực tiếp file `.xlsx` 1 Sheet thống nhất thuần Kotlin bằng `ZipOutputStream` (không dùng thư viện nặng), trình bày 2 khối Tổng hợp theo công việc và Chi tiết ca làm/điều chỉnh tháng, có tô màu tiêu đề, kẻ viền ô, định dạng số tiền VNĐ, công thức `=SUM(...)` và tự căn độ rộng cột cho trang in A4 ngang.
 
 ---
 
@@ -37,9 +49,10 @@
 | :--- | :--- |
 | **Ngôn ngữ** | Kotlin `2.2.10` |
 | **Giao diện** | Jetpack Compose Material 3 (BOM `2026.02.01`), `material-icons-extended` |
-| **Cơ sở dữ liệu cục bộ** | Room SQLite `2.7.2` (hỗ trợ migration phiên bản `1` lên `2`) |
+| **Cơ sở dữ liệu cục bộ** | Room SQLite `2.7.2` (hỗ trợ migration phiên bản `1` -> `2` -> `3`) |
 | **Lưu trữ tùy chọn** | Jetpack Preferences DataStore `1.1.7` |
 | **Sinh trắc học** | AndroidX Biometric `1.1.0`, AndroidX Fragment `1.5.7` |
+| **Quét chữ (OCR) offline** | Google ML Kit Text Recognition `16.0.1` (đóng gói sẵn cho `arm64-v8a`) |
 | **Xử lý bất đồng bộ** | Kotlin Coroutines `1.10.2`, Lifecycle Compose `2.9.4` |
 | **Build và kiểm thử** | Android Gradle Plugin `9.4.1`, KSP `2.2.10-2.0.2`, JUnit `4.13.2`, R8 minify/shrink |
 | **Phiên bản Android** | `minSdk = 26` (Android 8.0+), `compileSdk = 36`, `targetSdk = 36` |
@@ -55,28 +68,34 @@ app/src/main/java/com/workpay/offline/
 ├── di/
 │   └── AppContainer.kt                  # Khởi tạo phụ thuộc thủ công và ViewModelFactory
 ├── domain/
-│   ├── model/                           # Job, Shift, MonthlyAdjustment, ShiftTemplate, ThemeConfig
-│   └── logic/                           # PayrollCalculator, ConflictDetector, ShiftAllowanceMatcher, LockscreenScheduleFormatter
+│   ├── model/                           # ActiveShiftState, Job, Shift, MonthlyAdjustment, ShiftTemplate, ThemeConfig
+│   └── logic/                           # PayrollCalculator, ConflictDetector, RecurringShiftMatcher,
+│                                        # ShiftAlarmCalculator, ShiftAllowanceMatcher, ScheduleOcrParser,
+│                                        # OcrBatchImportMath, WallpaperOverlayLayoutMath, LockscreenScheduleFormatter
 ├── data/
 │   ├── db/                              # AppDatabase, Entities, DAO cho Job, Shift, MonthlyAdjustment, ShiftTemplate
 │   ├── prefs/                           # UserPreferencesRepository (DataStore)
 │   ├── repository/                      # WorkPayRepository
-│   └── backup/                          # BackupSerializer (JSON), CsvExporter (CSV UTF-8 BOM)
+│   └── backup/                          # BackupSerializer (JSON), ExcelXlsxExporter (.xlsx), CsvExporter (CSV)
 ├── notification/
-│   ├── LockscreenScheduleNotifier.kt    # Thông báo lịch hôm nay và ngày mai
+│   ├── AlarmClockLinker.kt              # Liên kết cài báo thức sang ứng dụng Đồng hồ mặc định
+│   ├── LockscreenScheduleNotifier.kt    # Thông báo tĩnh 1 tiêu đề Hôm nay (in đậm) và 1 Ngày mai
 │   ├── LockscreenDateRolloverReceiver.kt
-│   └── LockscreenWallpaperRenderer.kt   # Ghép khung lịch tuần lên ảnh nền màn hình khóa
+│   └── LockscreenWallpaperRenderer.kt   # Ghép khung lịch tuần theo vị trí tùy chỉnh lên ảnh nền khóa
+├── ocr/
+│   └── OcrBitmapScanner.kt              # Giải mã, xoay ảnh và nhận diện văn bản offline bằng ML Kit
 ├── widget/
 │   ├── WorkPayTodayWidgetProvider.kt    # Widget lịch hôm nay
 │   └── WorkPayWeekWidgetProvider.kt     # Widget khung 7 ngày
 └── ui/
     ├── theme/                           # Color, Type, DesignTokens, Theme
-    ├── common/                          # Formatters, WorkPayIcons, TimePicker3In1Dialog, ShiftEditorSheet
+    ├── common/                          # Formatters, WorkPayIcons, TimePicker3In1Dialog, ShiftEditorSheet,
+    │                                    # RecurringShiftSyncDialog, AlarmUiComponents
     ├── navigation/                      # WorkPayDestination, WorkPayApp
     ├── tracker/                         # Tab Hôm nay
-    ├── schedule/                        # Tab Xếp lịch
-    ├── payroll/                         # Tab Bảng lương và BiometricAuthHelper
-    └── jobs/                            # Tab Công việc, tùy biến giao diện và sao lưu SAF
+    ├── schedule/                        # Tab Xếp lịch, lưới tháng chi tiết và hộp thoại quét ảnh OCR
+    ├── payroll/                         # Tab Bảng lương, xuất Excel và BiometricAuthHelper
+    └── jobs/                            # Tab Công việc, xin phép Bộ sưu tầm, chỉnh ảnh nền khóa và sao lưu SAF
 ```
 
 ---
@@ -84,7 +103,7 @@ app/src/main/java/com/workpay/offline/
 ## Hướng dẫn cài đặt và build
 
 ### Yêu cầu môi trường
-- Thiết bị Android `8.0 (API 26)` trở lên.
+- Thiết bị Android `8.0 (API 26)` trở lên hỗ trợ kiến trúc `arm64-v8a`.
 - Nếu tự build từ mã nguồn: JDK 17 trở lên (khuyên dùng JDK 21) và Android SDK (`API 36`).
 
 ### Cách 1: cài đặt từ file APK
@@ -119,8 +138,8 @@ Ngoài ứng dụng Android gốc, dự án còn có phiên bản **Web Offline 
 
 ### Đặc điểm của bản Web Offline
 - **Chạy hoàn toàn cục bộ trên trình duyệt:** dữ liệu được lưu trong `IndexedDB` (có dự phòng `localStorage`) và tài nguyên được cache sẵn qua Service Worker (`web-pwa/sw.js`) để mở lại được khi mất mạng.
-- **Đầy đủ các chức năng cốt lõi:** 4 tab (`Hôm nay`, `Xếp lịch`, `Bảng lương`, `Công việc`), mẫu ca tự điền, phụ cấp tự động theo khung giờ, lặp lại theo tuần khi tạo hoặc sửa, phát hiện trùng lịch (gồm ca qua nửa đêm), dự kiến lương tháng, tùy biến giao diện và tạo ảnh lịch tuần cho màn hình khóa.
-- **Tương thích dữ liệu với bản Android:** hỗ trợ xuất và khôi phục file sao lưu JSON (`schemaVersion` 1 và 2) cùng file bảng công CSV (UTF-8 BOM).
+- **Các chức năng cốt lõi trên Web:** 4 tab (`Hôm nay`, `Xếp lịch`, `Bảng lương`, `Công việc`), mẫu ca tự điền, phụ cấp tự động theo khung giờ, lặp lại theo tuần khi tạo hoặc sửa, phát hiện trùng lịch (gồm ca qua nửa đêm), dự kiến lương tháng, tùy biến giao diện và tạo ảnh lịch tuần cho màn hình khóa.
+- **Tương thích dữ liệu:** hỗ trợ xuất và khôi phục file sao lưu JSON (`schemaVersion` 1 và 2) cùng file bảng công CSV (UTF-8 BOM).
 
 ### Cách chạy và kiểm thử bản Web Offline
 ```powershell
