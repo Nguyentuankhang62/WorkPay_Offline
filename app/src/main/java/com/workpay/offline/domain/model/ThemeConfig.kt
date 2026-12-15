@@ -1,5 +1,7 @@
 package com.workpay.offline.domain.model
 
+import com.workpay.offline.domain.logic.WallpaperOverlayLayoutMath
+
 enum class AppThemeMode(val label: String) {
     SYSTEM("Theo hệ thống"),
     LIGHT("Giao diện Sáng"),
@@ -37,5 +39,8 @@ data class AppAppearanceConfig(
     val colorPreset: AppColorPreset = AppColorPreset.EMERALD,
     val iconStyle: AppIconStyle = AppIconStyle.ROUNDED,
     val widgetBgColor: WidgetBgColor = WidgetBgColor.DARK_GLASS,
-    val widgetOpacityPercent: Int = 55
+    val widgetOpacityPercent: Int = 55,
+    val lockscreenCardCenterXRatio: Float = WallpaperOverlayLayoutMath.DEFAULT_CENTER_X_RATIO,
+    val lockscreenCardTopRatio: Float = WallpaperOverlayLayoutMath.DEFAULT_TOP_RATIO,
+    val lockscreenCardWidthFraction: Float = WallpaperOverlayLayoutMath.DEFAULT_WIDTH_FRACTION
 )

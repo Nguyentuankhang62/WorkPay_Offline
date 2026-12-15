@@ -6,9 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.workpay.offline.domain.logic.WallpaperOverlayLayoutMath
 import com.workpay.offline.domain.model.ActiveShiftState
 import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.AppColorPreset
@@ -44,6 +46,9 @@ class UserPreferencesRepository(context: Context) {
         val ICON_STYLE = stringPreferencesKey("icon_style")
         val WIDGET_BG_COLOR = stringPreferencesKey("widget_bg_color")
         val WIDGET_OPACITY = longPreferencesKey("widget_opacity")
+        val LOCKSCREEN_CARD_CENTER_X = floatPreferencesKey("lockscreen_card_center_x")
+        val LOCKSCREEN_CARD_TOP_Y = floatPreferencesKey("lockscreen_card_top_y")
+        val LOCKSCREEN_CARD_WIDTH_FRACTION = floatPreferencesKey("lockscreen_card_width_fraction")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -91,12 +96,30 @@ class UserPreferencesRepository(context: Context) {
             runCatching { WidgetBgColor.valueOf(name) }.getOrNull()
         } ?: WidgetBgColor.DARK_GLASS
         val widgetOpacity = (prefs[Keys.WIDGET_OPACITY] ?: 55L).toInt().coerceIn(0, 100)
+        val cardCenterX = prefs[Keys.LOCKSCREEN_CARD_CENTER_X]
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(0f, 1f)
+            ?: WallpaperOverlayLayoutMath.DEFAULT_CENTER_X_RATIO
+        val cardTopY = prefs[Keys.LOCKSCREEN_CARD_TOP_Y]
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(0f, 1f)
+            ?: WallpaperOverlayLayoutMath.DEFAULT_TOP_RATIO
+        val cardWidthFrac = prefs[Keys.LOCKSCREEN_CARD_WIDTH_FRACTION]
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(
+                WallpaperOverlayLayoutMath.MIN_WIDTH_FRACTION,
+                WallpaperOverlayLayoutMath.MAX_WIDTH_FRACTION
+            )
+            ?: WallpaperOverlayLayoutMath.DEFAULT_WIDTH_FRACTION
         AppAppearanceConfig(
             themeMode = mode,
             colorPreset = preset,
             iconStyle = icon,
             widgetBgColor = widgetColor,
-            widgetOpacityPercent = widgetOpacity
+            widgetOpacityPercent = widgetOpacity,
+            lockscreenCardCenterXRatio = cardCenterX,
+            lockscreenCardTopRatio = cardTopY,
+            lockscreenCardWidthFraction = cardWidthFrac
         )
     }
 
@@ -154,6 +177,27 @@ class UserPreferencesRepository(context: Context) {
 
     suspend fun setWidgetOpacityPercent(percent: Int) {
         dataStore.edit { prefs -> prefs[Keys.WIDGET_OPACITY] = percent.coerceIn(0, 100).toLong() }
+    }
+
+    suspend fun setLockscreenOverlayPlacement(
+        centerXRatio: Float,
+        topRatio: Float,
+        widthFraction: Float
+    ) {
+        val safeX = centerXRatio.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+            ?: WallpaperOverlayLayoutMath.DEFAULT_CENTER_X_RATIO
+        val safeY = topRatio.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+            ?: WallpaperOverlayLayoutMath.DEFAULT_TOP_RATIO
+        val safeW = widthFraction.takeIf { it.isFinite() }?.coerceIn(
+            WallpaperOverlayLayoutMath.MIN_WIDTH_FRACTION,
+            WallpaperOverlayLayoutMath.MAX_WIDTH_FRACTION
+        ) ?: WallpaperOverlayLayoutMath.DEFAULT_WIDTH_FRACTION
+
+        dataStore.edit { prefs ->
+            prefs[Keys.LOCKSCREEN_CARD_CENTER_X] = safeX
+            prefs[Keys.LOCKSCREEN_CARD_TOP_Y] = safeY
+            prefs[Keys.LOCKSCREEN_CARD_WIDTH_FRACTION] = safeW
+        }
     }
 
     suspend fun getLockscreenSnapshotOnce(): Pair<Boolean, ActiveShiftState?> {
