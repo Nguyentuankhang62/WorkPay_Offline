@@ -102,18 +102,23 @@ export function calculateShiftPay(shift) {
 }
 
 export function calculateMonthlyReport(yearMonth, jobs, shifts, adjustments, shiftTemplates = []) {
+  const safeJobs = Array.isArray(jobs) ? jobs : [];
+  const safeShifts = Array.isArray(shifts) ? shifts : [];
+  const safeAdjustments = Array.isArray(adjustments) ? adjustments : [];
+  const safeTemplates = Array.isArray(shiftTemplates) ? shiftTemplates : [];
+
   const monthPrefix = `${yearMonth}-`;
-  const paidJobs = jobs.filter((j) => j.isPaid);
+  const paidJobs = safeJobs.filter((j) => j && j.isPaid);
   const paidIds = new Set(paidJobs.map((j) => j.id));
 
-  const monthPaidShifts = shifts.filter((s) => s.date.startsWith(monthPrefix) && paidIds.has(s.jobId));
+  const monthPaidShifts = safeShifts.filter((s) => s && typeof s.date === 'string' && s.date.startsWith(monthPrefix) && paidIds.has(s.jobId));
   const summaries = [];
 
   for (const job of paidJobs) {
     const jobCompleted = monthPaidShifts.filter((s) => s.jobId === job.id && s.status === 'COMPLETED');
     const jobPlanned = monthPaidShifts.filter((s) => s.jobId === job.id && s.status === 'PLANNED');
-    const jobAdjs = adjustments.filter((a) => a.jobId === job.id && a.yearMonth === yearMonth);
-    const jobTemplates = shiftTemplates.filter((t) => t.jobId === job.id);
+    const jobAdjs = safeAdjustments.filter((a) => a && a.jobId === job.id && a.yearMonth === yearMonth);
+    const jobTemplates = safeTemplates.filter((t) => t && t.jobId === job.id);
 
     if (!job.isActive && jobCompleted.length === 0 && jobPlanned.length === 0 && jobAdjs.length === 0) {
       continue;
@@ -250,7 +255,7 @@ export function deserializeBackup(jsonString) {
   }
 
   const version = Number(root.schemaVersion);
-  if (version !== 1 && version !== CURRENT_SCHEMA_VERSION) {
+  if (version !== 1 && version !== 2 && version !== 3) {
     throw new Error(`Phiên bản sao lưu không tương thích (schemaVersion=${version}).`);
   }
   if (!Array.isArray(root.jobs) || !Array.isArray(root.shifts)) {

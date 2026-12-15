@@ -390,15 +390,20 @@ function shiftMonth(yearMonth, delta) {
 }
 
 function renderPayrollTab(jobsMap) {
+  const safeJobs = Array.isArray(state.jobs) ? state.jobs : [];
+  const safeShifts = Array.isArray(state.shifts) ? state.shifts : [];
+  const safeAdjustments = Array.isArray(state.adjustments) ? state.adjustments : [];
+  const safeTemplates = Array.isArray(state.shiftTemplates) ? state.shiftTemplates : [];
+
   const report = calculateMonthlyReport(
     ui.payrollMonth,
-    state.jobs,
-    state.shifts,
-    state.adjustments,
-    state.shiftTemplates
+    safeJobs,
+    safeShifts,
+    safeAdjustments,
+    safeTemplates
   );
   const [y, m] = ui.payrollMonth.split("-");
-  const monthAdjustments = state.adjustments.filter((a) => a.yearMonth === ui.payrollMonth);
+  const monthAdjustments = safeAdjustments.filter((a) => a && a.yearMonth === ui.payrollMonth);
 
   const jobCards = report.jobSummaries.map((item) => `
     <div class="card" style="border-left: 5px solid ${escapeHtml(item.job.colorHex)}">
@@ -575,10 +580,14 @@ function render() {
   const main = document.getElementById("main-content");
   if (!main) return;
 
-  if (ui.tab === "today") main.innerHTML = renderTodayTab(jobsMap);
-  else if (ui.tab === "schedule") main.innerHTML = renderScheduleTab(jobsMap);
-  else if (ui.tab === "payroll") main.innerHTML = renderPayrollTab(jobsMap);
-  else if (ui.tab === "jobs") main.innerHTML = renderJobsTab(jobsMap);
+  try {
+    if (ui.tab === "today") main.innerHTML = renderTodayTab(jobsMap);
+    else if (ui.tab === "schedule") main.innerHTML = renderScheduleTab(jobsMap);
+    else if (ui.tab === "payroll") main.innerHTML = renderPayrollTab(jobsMap);
+    else if (ui.tab === "jobs") main.innerHTML = renderJobsTab(jobsMap);
+  } catch (err) {
+    main.innerHTML = `<section class="card"><h2 class="card-title">Không thể hiển thị mục này</h2><div class="muted" style="margin-top:6px;">${escapeHtml(err && err.message ? err.message : String(err))}</div></section>`;
+  }
 
   document.querySelectorAll(".nav-item[data-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === ui.tab);
@@ -1393,6 +1402,7 @@ function bindGlobalEvents() {
     btn.onclick = () => {
       ui.tab = btn.getAttribute("data-tab");
       render();
+      window.scrollTo({ top: 0, behavior: "instant" });
     };
   });
 
@@ -1524,14 +1534,23 @@ function normalizeLoadedJob(j) {
 }
 
 async function init() {
+  const defaults = createDefaultState();
   const saved = await loadAppData();
   if (saved && Array.isArray(saved.jobs)) {
+    const loadedShifts = Array.isArray(saved.shifts) ? saved.shifts : [];
+    const loadedAdjustments = Array.isArray(saved.adjustments)
+      ? saved.adjustments
+      : (Array.isArray(saved.monthlyAdjustments) ? saved.monthlyAdjustments : []);
+    const loadedTemplates = Array.isArray(saved.shiftTemplates) ? saved.shiftTemplates : defaults.shiftTemplates;
     state = {
-      ...createDefaultState(),
+      ...defaults,
       ...saved,
       jobs: saved.jobs.map(normalizeLoadedJob),
+      shifts: loadedShifts,
+      adjustments: loadedAdjustments,
+      shiftTemplates: loadedTemplates,
       settings: {
-        ...createDefaultState().settings,
+        ...defaults.settings,
         ...(saved.settings || {})
       }
     };

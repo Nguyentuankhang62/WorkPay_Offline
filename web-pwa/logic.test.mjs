@@ -65,3 +65,25 @@ test('backup JSON tuong thich v1 va v2, CSV co UTF-8 BOM va chan formula', () =>
   assert.ok(csv.includes('"\'=1+1"'));
   assert.equal(generateWeeklyDates('2026-12-07', new Set([1, 3]), 2).length, 4);
 });
+
+test('calculateMonthlyReport chiu duoc du lieu thieu hoac null cua adjustments va shiftTemplates', () => {
+  const jobs = [{ id: 1, name: 'Cafe', hourlyRate: 25000, isPaid: true, isActive: true }];
+  const report = calculateMonthlyReport('2026-12', jobs, undefined, undefined, null);
+  assert.equal(report.totalGrossIncome, 0);
+  assert.equal(report.jobSummaries.length, 1);
+});
+
+test('deserializeBackup ho tro ca schemaVersion 3 tu Android', () => {
+  const v3Json = JSON.stringify({
+    schemaVersion: 3,
+    exportedAtEpochMillis: 1765450000000,
+    jobs: [{ id: 1, name: 'Cafe', hourlyRate: 30000, colorHex: '#0A6B4C', isPaid: true, isActive: true, defaultAlarmLeadMinutes: 45 }],
+    shifts: [{ id: 10, jobId: 1, date: '2026-12-15', startMinuteOfDay: 480, endMinuteOfDay: 720, hourlyRateSnapshot: 30000, multiplier: 1.0, bonusAmount: 0, status: 'COMPLETED', note: '', alarmMinuteOfDay: 435 }],
+    monthlyAdjustments: [],
+    shiftTemplates: []
+  });
+  const restored = deserializeBackup(v3Json);
+  assert.equal(restored.schemaVersion, 3);
+  assert.equal(restored.jobs.length, 1);
+  assert.equal(restored.shifts.length, 1);
+});
