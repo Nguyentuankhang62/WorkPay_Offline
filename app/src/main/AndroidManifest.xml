@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Quyền đặt ảnh nền màn hình khóa đè khung lịch 1 tuần (chỉ chạy khi người dùng bấm) -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Quyền truy cập Bộ sưu tầm ảnh chỉ khi người dùng tự chọn ảnh đặt nền màn hình khóa -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!-- Quyền gửi lệnh cài báo thức sang ứng dụng Đồng hồ mặc định (chỉ chạy khi người dùng thao tác trên app) -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 

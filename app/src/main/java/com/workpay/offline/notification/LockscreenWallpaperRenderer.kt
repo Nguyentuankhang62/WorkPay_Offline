@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.media.ExifInterface
 import android.net.Uri
 import com.workpay.offline.domain.logic.LockscreenScheduleFormatter
+import com.workpay.offline.domain.logic.WallpaperOverlayLayoutMath
 import com.workpay.offline.domain.logic.WeekWidgetDayColumn
 import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.Job
@@ -27,8 +28,18 @@ import kotlin.math.max
  */
 object LockscreenWallpaperRenderer {
 
-    private const val TARGET_WIDTH = 1080
-    private const val TARGET_HEIGHT = 2400
+    const val TARGET_WIDTH = 1080
+    const val TARGET_HEIGHT = 2400
+
+    fun decodePreviewBitmap(context: Context, imageUri: Uri): Bitmap? {
+        return decodeScaledBitmap(
+            context = context,
+            uri = imageUri,
+            maxWidth = 720,
+            maxHeight = 1600,
+            maxLongEdgePx = 2048
+        )
+    }
 
     fun applyWeekScheduleToLockscreenWallpaper(
         context: Context,
@@ -36,8 +47,13 @@ object LockscreenWallpaperRenderer {
         columns: List<WeekWidgetDayColumn>,
         appearance: AppAppearanceConfig
     ) {
-        val rawBitmap = decodeScaledBitmap(context, imageUri)
-            ?: error("Không thể đọc file ảnh đã chọn.")
+        val rawBitmap = decodeScaledBitmap(
+            context = context,
+            uri = imageUri,
+            maxWidth = TARGET_WIDTH,
+            maxHeight = TARGET_HEIGHT,
+            maxLongEdgePx = 4096
+        ) ?: error("Không thể đọc file ảnh đã chọn.")
 
         val output = Bitmap.createBitmap(TARGET_WIDTH, TARGET_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -72,28 +88,33 @@ object LockscreenWallpaperRenderer {
     ) {
         if (columns.size != 7) return
 
-        val cardLeft = 40f
-        val cardRight = TARGET_WIDTH - 40f
-        val cardTop = TARGET_HEIGHT * 0.48f
         val maxEntries = columns.maxOfOrNull { it.entries.size.coerceAtMost(4) } ?: 0
-        val cardHeight = 148f + maxOf(1, maxEntries) * 86f
-        val cardRect = RectF(cardLeft, cardTop, cardRight, (cardTop + cardHeight).coerceAtMost(TARGET_HEIGHT * 0.84f))
+        val layout = WallpaperOverlayLayoutMath.computeOverlayLayout(
+            canvasWidth = TARGET_WIDTH.toFloat(),
+            canvasHeight = TARGET_HEIGHT.toFloat(),
+            maxEntries = maxEntries,
+            centerXRatio = appearance.lockscreenCardCenterXRatio,
+            topRatio = appearance.lockscreenCardTopRatio,
+            widthFraction = appearance.lockscreenCardWidthFraction
+        )
+        val s = layout.scaleRatio
+        val cardRect = RectF(layout.leftPx, layout.topPx, layout.rightPx, layout.bottomPx)
 
         val bgAlpha = ((appearance.widgetOpacityPercent.coerceIn(0, 100) / 100f) * 255f).toInt()
         val baseColor = appearance.widgetBgColor.colorInt
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = (baseColor and 0x00FFFFFF) or (bgAlpha shl 24)
         }
-        canvas.drawRoundRect(cardRect, 42f, 42f, cardPaint)
+        canvas.drawRoundRect(cardRect, 42f * s, 42f * s, cardPaint)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f
+            strokeWidth = (2.5f * s).coerceAtLeast(1.5f)
             color = if (appearance.widgetBgColor.isLightText) 0x45FFFFFF else 0x35000000
         }
-        canvas.drawRoundRect(cardRect, 42f, 42f, borderPaint)
+        canvas.drawRoundRect(cardRect, 42f * s, 42f * s, borderPaint)
 
-        val innerPad = 24f
+        val innerPad = 24f * s
         val colWidth = (cardRect.width() - innerPad * 2f) / 7f
 
         val mainTextColor = if (appearance.widgetBgColor.isLightText) Color.WHITE else 0xFF141A18.toInt()
@@ -101,13 +122,13 @@ object LockscreenWallpaperRenderer {
 
         val dowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = subTextColor
-            textSize = 27f
+            textSize = 27f * s
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mainTextColor
-            textSize = 35f
+            textSize = 35f * s
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -117,34 +138,44 @@ object LockscreenWallpaperRenderer {
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val pillTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 23f
+            textSize = 23f * s
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val pillTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xEEFFFFFF.toInt()
-            textSize = 20f
+            textSize = 20f * s
         }
 
         columns.forEachIndexed { idx, col ->
             val colLeft = cardRect.left + innerPad + idx * colWidth
             val colCenterX = colLeft + colWidth / 2f
-            val headerTop = cardRect.top + 22f
+            val headerTop = cardRect.top + 22f * s
 
             if (col.isToday) {
-                val hlRect = RectF(colLeft + 4f, headerTop - 6f, colLeft + colWidth - 4f, headerTop + 86f)
-                canvas.drawRoundRect(hlRect, 18f, 18f, todayBgPaint)
+                val hlRect = RectF(
+                    colLeft + 4f * s,
+                    headerTop - 6f * s,
+                    colLeft + colWidth - 4f * s,
+                    headerTop + 86f * s
+                )
+                canvas.drawRoundRect(hlRect, 18f * s, 18f * s, todayBgPaint)
             }
 
-            canvas.drawText(col.dayShortLabel, colCenterX, headerTop + 26f, dowPaint)
-            canvas.drawText(col.dayNumberText, colCenterX, headerTop + 68f, dayPaint)
+            canvas.drawText(col.dayShortLabel, colCenterX, headerTop + 26f * s, dowPaint)
+            canvas.drawText(col.dayNumberText, colCenterX, headerTop + 68f * s, dayPaint)
 
-            var yCursor = headerTop + 102f
+            var yCursor = headerTop + 102f * s
             col.entries.take(4).forEach { entry ->
-                val pillRect = RectF(colLeft + 4f, yCursor, colLeft + colWidth - 4f, yCursor + 76f)
-                if (pillRect.bottom <= cardRect.bottom - 14f) {
+                val pillRect = RectF(
+                    colLeft + 4f * s,
+                    yCursor,
+                    colLeft + colWidth - 4f * s,
+                    yCursor + 76f * s
+                )
+                if (pillRect.bottom <= cardRect.bottom - 14f * s) {
                     val parsed = runCatching { Color.parseColor(entry.colorHex) }.getOrDefault(0xFF0A6B4C.toInt())
                     pillPaint.color = (parsed and 0x00FFFFFF) or (0xDB shl 24)
-                    canvas.drawRoundRect(pillRect, 14f, 14f, pillPaint)
+                    canvas.drawRoundRect(pillRect, 14f * s, 14f * s, pillPaint)
 
                     val maxChars = 9
                     val shortTitle = if (entry.label.length > maxChars) {
@@ -152,32 +183,28 @@ object LockscreenWallpaperRenderer {
                     } else {
                         entry.label
                     }
-                    canvas.drawText(shortTitle, pillRect.left + 8f, pillRect.top + 31f, pillTitlePaint)
-                    canvas.drawText(entry.timeShort.take(11), pillRect.left + 8f, pillRect.top + 59f, pillTimePaint)
+                    canvas.drawText(shortTitle, pillRect.left + 8f * s, pillRect.top + 31f * s, pillTitlePaint)
+                    canvas.drawText(entry.timeShort.take(11), pillRect.left + 8f * s, pillRect.top + 59f * s, pillTimePaint)
                 }
-                yCursor += 84f
+                yCursor += 84f * s
             }
         }
     }
 
-    private fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
+    private fun decodeScaledBitmap(
+        context: Context,
+        uri: Uri,
+        maxWidth: Int,
+        maxHeight: Int,
+        maxLongEdgePx: Int
+    ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-        var sampleSize = 1
-        while (bounds.outWidth / sampleSize > TARGET_WIDTH * 2 && bounds.outHeight / sampleSize > TARGET_HEIGHT * 2) {
-            sampleSize *= 2
-        }
-
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return null
-
-        // Xoay đúng chiều ảnh EXIF nếu chụp từ camera điện thoại
+        // Đọc EXIF trước khi tính inSampleSize để đúng với chiều hiển thị thực tế
         val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
             runCatching {
                 ExifInterface(stream).getAttributeInt(
@@ -193,12 +220,41 @@ object LockscreenWallpaperRenderer {
             ExifInterface.ORIENTATION_ROTATE_270 -> 270f
             else -> 0f
         }
-        if (rotationDegrees == 0f) return decoded
+        val swapAxes = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+            orientation == ExifInterface.ORIENTATION_ROTATE_270
 
-        val rotMatrix = Matrix().apply { postRotate(rotationDegrees) }
-        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, rotMatrix, true)
-        if (rotated != decoded && !decoded.isRecycled) decoded.recycle()
-        return rotated
+        val plan = WallpaperOverlayLayoutMath.computeDecodePlan(
+            rawWidth = bounds.outWidth,
+            rawHeight = bounds.outHeight,
+            swapAxesForExifRotation = swapAxes,
+            targetWidth = maxWidth,
+            targetHeight = maxHeight,
+            maxLongEdgePx = maxLongEdgePx
+        )
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = plan.inSampleSize }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        if (rotationDegrees == 0f && plan.postScale >= 0.999f) return decoded
+
+        val matrix = Matrix().apply {
+            if (plan.postScale < 0.999f) postScale(plan.postScale, plan.postScale)
+            if (rotationDegrees != 0f) postRotate(rotationDegrees)
+        }
+        return try {
+            val transformed = Bitmap.createBitmap(
+                decoded, 0, 0, decoded.width, decoded.height, matrix, true
+            )
+            if (transformed !== decoded && !decoded.isRecycled) {
+                decoded.recycle()
+            }
+            transformed
+        } catch (t: Throwable) {
+            if (!decoded.isRecycled) decoded.recycle()
+            throw t
+        }
     }
 
     fun buildColumnsForToday(shifts: List<Shift>, jobs: List<Job>): List<WeekWidgetDayColumn> {
