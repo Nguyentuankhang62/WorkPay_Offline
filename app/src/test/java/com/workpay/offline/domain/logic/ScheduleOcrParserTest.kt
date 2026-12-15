@@ -159,4 +159,51 @@ class ScheduleOcrParserTest {
         assertEquals(14 * 60 + 30, result.shifts[1].startMinuteOfDay)
         assertEquals(21 * 60, result.shifts[1].endMinuteOfDay)
     }
+
+    @Test
+    fun parseScheduleBlocks_compactRowsPreferClosestVerticalStaffLabel_andExcludeTimeStringsFromLabels() {
+        // Hàng sát nhau (khoảng cách ~36px, cao 30px): "Nguyễn Khang" dài sang phải hơn "Hế Mì",
+        // nằm gần mép dung sai của hàng 2 -> phải chọn đúng "Hế Mì" cho hàng 2 thay vì "Nguyễn Khang"
+        val blocks = listOf(
+            OcrTextBlock("Mon", 260f, 40f, 340f, 70f),
+            OcrTextBlock("Tue", 380f, 40f, 460f, 70f),
+            OcrTextBlock("Nguyễn Khang", 90f, 100f, 220f, 130f),
+            OcrTextBlock("14h-21h", 260f, 100f, 340f, 130f),
+            OcrTextBlock("Hế Mì", 110f, 138f, 185f, 168f),
+            OcrTextBlock("7h-14h", 260f, 138f, 340f, 168f),
+            // Chuỗi giờ lỡ nằm bên trái lưới không được nhận làm tên nhân viên
+            OcrTextBlock("07:00-11:00", 100f, 190f, 210f, 220f),
+            OcrTextBlock("14h-18h", 260f, 190f, 340f, 220f)
+        )
+
+        val result = ScheduleOcrParser.parseScheduleBlocks(blocks, LocalDate.of(2026, 12, 14))
+        assertEquals(3, result.shifts.size)
+        val row2Shift = result.shifts.first { it.startMinuteOfDay == 7 * 60 }
+        assertEquals("Hế Mì", row2Shift.rowLabel)
+        val row3Shift = result.shifts.first { it.startMinuteOfDay == 14 * 60 && it.endMinuteOfDay == 18 * 60 }
+        assertEquals(null, row3Shift.rowLabel)
+    }
+
+    @Test
+    fun parseScheduleBlocks_tightTopSchoolCardIgnoresColumnHeaderDateWhenExtractingSubjectNote() {
+        // Bảng thời khóa biểu khít chiều dọc: ngày 15/12/2026 nằm sát trên tên môn "Kỹ thuật phần mềm"
+        val blocks = listOf(
+            OcrTextBlock("Thứ 2", 140f, 20f, 220f, 45f),
+            OcrTextBlock("14/12/2026", 130f, 46f, 230f, 68f),
+            OcrTextBlock("Thứ 3", 280f, 20f, 360f, 45f),
+            OcrTextBlock("15/12/2026", 270f, 46f, 370f, 68f),
+
+            OcrTextBlock("Kỹ thuật phần mềm", 265f, 74f, 395f, 96f),
+            OcrTextBlock("Tiết: 1 - 3", 265f, 98f, 350f, 114f),
+            OcrTextBlock("06:45 - 09:15", 265f, 116f, 375f, 136f),
+            OcrTextBlock("Phòng: A102", 265f, 138f, 375f, 158f)
+        )
+
+        val result = ScheduleOcrParser.parseScheduleBlocks(blocks, LocalDate.of(2026, 12, 7))
+        assertEquals(1, result.shifts.size)
+        val shift = result.shifts.single()
+        assertEquals(LocalDate.of(2026, 12, 15), shift.date)
+        assertTrue("Note was: ${shift.suggestedNote}", shift.suggestedNote.contains("Kỹ thuật phần mềm"))
+        assertFalse("Date leaked into note: ${shift.suggestedNote}", shift.suggestedNote.contains("15/12/2026"))
+    }
 }

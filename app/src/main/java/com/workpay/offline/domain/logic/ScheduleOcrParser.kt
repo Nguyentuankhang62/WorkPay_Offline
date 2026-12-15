@@ -268,15 +268,16 @@ object ScheduleOcrParser {
         val sortedCols = uniqueByDow.entries
             .sortedBy { it.value.centerX }
             .map { (dow, block) ->
-                val dateFromSameOrBelow = findDateNearHeaderBlock(block, blocks, anchorWeekMonday)
-                val resolvedDate = dateFromSameOrBelow
+                val dateMatch = findDateNearHeaderBlock(block, blocks, anchorWeekMonday)
+                val resolvedDate = dateMatch?.first
                     ?: anchorWeekMonday.plusDays((dow.value - 1).toLong())
+                val effectiveHeaderBottom = maxOf(block.bottom, dateMatch?.second ?: block.bottom)
                 DetectedDayColumn(
                     dayOfWeek = dow,
                     date = resolvedDate,
                     centerX = block.centerX,
                     headerTop = block.top,
-                    headerBottom = block.bottom
+                    headerBottom = effectiveHeaderBottom
                 )
             }
 
@@ -287,8 +288,10 @@ object ScheduleOcrParser {
         headerBlock: OcrTextBlock,
         allBlocks: List<OcrTextBlock>,
         anchorWeekMonday: LocalDate
-    ): LocalDate? {
-        parseExplicitDate(headerBlock.text, anchorWeekMonday)?.let { return it }
+    ): Pair<LocalDate, Float>? {
+        parseExplicitDate(headerBlock.text, anchorWeekMonday)?.let {
+            return it to headerBlock.bottom
+        }
 
         val maxDy = headerBlock.height * 2.8f
         val maxDx = (headerBlock.right - headerBlock.left).coerceAtLeast(80f) * 0.85f
@@ -302,7 +305,9 @@ object ScheduleOcrParser {
             .sortedBy { abs(it.centerX - headerBlock.centerX) }
 
         nearbyBelow.forEach { b ->
-            parseExplicitDate(b.text, anchorWeekMonday)?.let { return it }
+            parseExplicitDate(b.text, anchorWeekMonday)?.let {
+                return it to b.bottom
+            }
         }
         return null
     }
@@ -314,11 +319,19 @@ object ScheduleOcrParser {
         val tol = (timeBlock.height * 1.4f).coerceAtLeast(24f)
         val candidates = leftMarginBlocks
             .filter { b ->
-                abs(b.centerY - timeBlock.centerY) <= tol && !isTableChromeLabel(b.text)
+                abs(b.centerY - timeBlock.centerY) <= tol &&
+                    !isTableChromeLabel(b.text) &&
+                    extractTimeRanges(b.text).isEmpty()
             }
-            .sortedByDescending { it.right }
+        if (candidates.isEmpty()) return null
 
-        return candidates.firstOrNull()?.text?.trim()?.takeIf { it.length in 2..28 }
+        val minDy = candidates.minOf { abs(it.centerY - timeBlock.centerY) }
+        val sameRowMargin = (timeBlock.height * 0.45f).coerceAtLeast(8f)
+        val bestCandidate = candidates
+            .filter { abs(it.centerY - timeBlock.centerY) <= minDy + sameRowMargin }
+            .maxByOrNull { it.right }
+
+        return bestCandidate?.text?.trim()?.takeIf { it.length in 2..28 }
     }
 
     private fun isTableChromeLabel(raw: String): Boolean {
@@ -391,6 +404,7 @@ object ScheduleOcrParser {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return true
         if (COURSE_CODE_REGEX.matches(trimmed)) return true
+        if (FULL_DATE_REGEX.matches(trimmed.trim('(', ')'))) return true
         val norm = foldAscii(trimmed)
         return norm.startsWith("tiet:") ||
             norm.startsWith("tiet ") ||
