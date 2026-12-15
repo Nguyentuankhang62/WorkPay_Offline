@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.workpay.offline.data.backup.BackupPayload
 import com.workpay.offline.data.backup.BackupSerializer
 import com.workpay.offline.data.backup.CsvExporter
+import com.workpay.offline.data.backup.ExcelXlsxExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ShiftAlarmCalculator
@@ -268,6 +269,24 @@ class JobsViewModel(
                 statusBannerFlow.value = UiBannerState("Lỗi khi khôi phục dữ liệu: ${err.message}")
             }
         }
+    }
+
+    suspend fun buildMonthlyExcelBytes(yearMonth: YearMonth): ByteArray {
+        val ymStr = yearMonth.toString()
+        val jobs = repository.getAllJobsOnce()
+        val shifts = repository.getShiftsInRangeOnce(
+            startDate = yearMonth.atDay(1).toString(),
+            endDate = yearMonth.atEndOfMonth().toString()
+        )
+        val adjustments = repository.getAdjustmentsForMonthOnce(ymStr)
+        val templates = repository.getAllTemplatesOnce()
+        return ExcelXlsxExporter.generateMonthlyWorkbookBytes(
+            yearMonth = ymStr,
+            jobs = jobs,
+            shifts = shifts,
+            adjustments = adjustments,
+            shiftTemplates = templates
+        )
     }
 
     suspend fun buildMonthlyCsv(yearMonth: YearMonth): String {

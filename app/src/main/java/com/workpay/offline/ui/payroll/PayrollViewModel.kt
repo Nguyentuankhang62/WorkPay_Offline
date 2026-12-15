@@ -126,6 +126,26 @@ class PayrollViewModel(
         }
     }
 
+    suspend fun buildCurrentMonthExcel(): Pair<String, ByteArray> {
+        val ym = selectedMonthFlow.value
+        val ymStr = ym.toString()
+        val jobs = repository.getAllJobsOnce()
+        val shifts = repository.getShiftsInRangeOnce(
+            startDate = ym.atDay(1).toString(),
+            endDate = ym.atEndOfMonth().toString()
+        )
+        val adjustments = repository.getAdjustmentsForMonthOnce(ymStr)
+        val templates = repository.getAllTemplatesOnce()
+        val xlsxBytes = com.workpay.offline.data.backup.ExcelXlsxExporter.generateMonthlyWorkbookBytes(
+            yearMonth = ymStr,
+            jobs = jobs,
+            shifts = shifts,
+            adjustments = adjustments,
+            shiftTemplates = templates
+        )
+        return "bang_luong_$ymStr.xlsx" to xlsxBytes
+    }
+
     suspend fun buildCurrentMonthCsv(): Pair<String, String> {
         val ym = selectedMonthFlow.value
         val ymStr = ym.toString()

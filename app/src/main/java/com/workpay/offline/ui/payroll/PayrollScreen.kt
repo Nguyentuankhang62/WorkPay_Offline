@@ -79,23 +79,25 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
     var authErrorText by remember { mutableStateOf<String?>(null) }
     var adjustmentDialogJob by remember { mutableStateOf<Job?>(null) }
 
-    val csvCreateLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
+    val excelCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 val result = runCatching {
-                    val (_, content) = viewModel.buildCurrentMonthCsv()
+                    val (_, bytes) = viewModel.buildCurrentMonthExcel()
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(content.toByteArray(Charsets.UTF_8))
+                            out.write(bytes)
                         } ?: error("Không mở được luồng ghi file.")
                     }
                 }
                 viewModel.showMessage(
                     result.fold(
-                        onSuccess = { "Đã xuất bảng công CSV thành công!" },
-                        onFailure = { "Lỗi xuất CSV: ${it.message}" }
+                        onSuccess = { "Đã xuất bảng công Excel (.xlsx) thành công!" },
+                        onFailure = { "Lỗi xuất Excel: ${it.message}" }
                     )
                 )
             }
@@ -182,13 +184,13 @@ fun PayrollScreen(viewModel: PayrollViewModel) {
 
                 OutlinedButton(
                     onClick = {
-                        csvCreateLauncher.launch("bang_cong_${state.selectedMonth}.csv")
+                        excelCreateLauncher.launch("bang_luong_${state.selectedMonth}.xlsx")
                     },
                     shape = WorkPayShapes.button
                 ) {
                     Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("CSV", maxLines = 1, softWrap = false)
+                    Text("Excel", maxLines = 1, softWrap = false)
                 }
             }
         }
