@@ -9,8 +9,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Build
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -18,6 +23,7 @@ import com.workpay.offline.MainActivity
 import com.workpay.offline.R
 import com.workpay.offline.WorkPayApplication
 import com.workpay.offline.domain.logic.LockscreenScheduleFormatter
+import com.workpay.offline.domain.logic.TodayTomorrowNotificationContent
 import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.Job
 import com.workpay.offline.domain.model.Shift
@@ -106,7 +112,7 @@ object LockscreenScheduleNotifier {
 
         ensureOneUiVisibleSilentChannel(appContext)
 
-        val notifContent = LockscreenScheduleFormatter.formatTodayAndTomorrow(
+        val notifSections = LockscreenScheduleFormatter.formatTodayAndTomorrowSections(
             today = todayLocal,
             shifts = shiftsInWindow,
             jobsById = jobsById
@@ -122,25 +128,21 @@ object LockscreenScheduleNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val bigText = if (notifContent.expandedLines.isEmpty()) {
-            notifContent.collapsedText
-        } else {
-            notifContent.expandedLines.joinToString("\n")
-        }
+        val bigText = buildBoldTodaySpannedText(notifSections)
 
-        val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(notifContent.title)
-        notifContent.expandedLines.take(8).forEach { inboxStyle.addLine(it) }
+        val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(notifSections.title)
+        buildStyledInboxLines(notifSections).forEach { inboxStyle.addLine(it) }
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_schedule)
-            .setContentTitle(notifContent.title)
-            .setContentText(notifContent.collapsedText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText).setBigContentTitle(notifContent.title))
+            .setContentTitle(notifSections.title)
+            .setContentText(notifSections.collapsedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText).setBigContentTitle(notifSections.title))
             .setPublicVersion(
                 NotificationCompat.Builder(appContext, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_schedule)
-                    .setContentTitle(notifContent.title)
-                    .setContentText(notifContent.collapsedText)
+                    .setContentTitle(notifSections.title)
+                    .setContentText(notifSections.collapsedText)
                     .setStyle(inboxStyle)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .build()
@@ -235,5 +237,42 @@ object LockscreenScheduleNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun buildBoldTodaySpannedText(content: TodayTomorrowNotificationContent): CharSequence {
+        val builder = SpannableStringBuilder()
+        appendBoldLine(builder, content.todayHeader)
+        content.todayLines.forEach { line ->
+            builder.append('\n')
+            appendBoldLine(builder, line)
+        }
+        builder.append('\n')
+        builder.append(content.tomorrowHeader)
+        content.tomorrowLines.forEach { line ->
+            builder.append('\n')
+            builder.append(line)
+        }
+        return builder
+    }
+
+    private fun buildStyledInboxLines(content: TodayTomorrowNotificationContent): List<CharSequence> {
+        val lines = mutableListOf<CharSequence>()
+        lines.add(boldSpan(content.todayHeader))
+        content.todayLines.forEach { lines.add(boldSpan(it)) }
+        lines.add(content.tomorrowHeader)
+        content.tomorrowLines.forEach { lines.add(it) }
+        return lines.take(8)
+    }
+
+    private fun appendBoldLine(builder: SpannableStringBuilder, text: String) {
+        val start = builder.length
+        builder.append(text)
+        builder.setSpan(StyleSpan(Typeface.BOLD), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun boldSpan(text: String): CharSequence {
+        return SpannableString(text).apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 }
