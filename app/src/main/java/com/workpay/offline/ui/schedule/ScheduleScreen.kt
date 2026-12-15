@@ -106,6 +106,7 @@ fun ScheduleScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var today by remember { mutableStateOf(LocalDate.now()) }
     var futureAlarmTarget by remember { mutableStateOf<Shift?>(null) }
+    var showOcrImportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.pendingAlarmSync) {
         val cmd = state.pendingAlarmSync ?: return@LaunchedEffect
@@ -192,13 +193,51 @@ fun ScheduleScreen(
                         }
                     }
 
-                    // HÀNG 2: Thanh Segmented Pill [ Theo tuần | Cả tháng ] rộng 100%, căn giữa thẳng hàng
-                    ScheduleViewModeSwitcher(
-                        isMonthExpanded = state.isMonthOverviewExpanded,
-                        onSelectMonthMode = { wantMonth ->
-                            viewModel.setMonthOverviewExpanded(wantMonth)
+                    // HÀNG 2: Thanh Segmented Pill [ Theo tuần | Cả tháng ] + Nút Quét ảnh gọn gàng
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(WorkPaySpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ScheduleViewModeSwitcher(
+                            isMonthExpanded = state.isMonthOverviewExpanded,
+                            onSelectMonthMode = { wantMonth ->
+                                viewModel.setMonthOverviewExpanded(wantMonth)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        if (state.activeSelectableJobs.isNotEmpty()) {
+                            Surface(
+                                shape = WorkPayShapes.chip,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                border = WorkPayBorders.subtleCardBorder(),
+                                modifier = Modifier
+                                    .clip(WorkPayShapes.chip)
+                                    .clickable { showOcrImportDialog = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = WorkPayIcons.Camera,
+                                        contentDescription = "Quét ảnh lịch",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Quét ảnh",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
-                    )
+                    }
                 }
             }
 
@@ -412,17 +451,32 @@ fun ScheduleScreen(
             onDismiss = { viewModel.dismissRecurringSync() }
         )
     }
+
+    if (showOcrImportDialog && state.activeSelectableJobs.isNotEmpty()) {
+        OcrScheduleImportDialog(
+            initialAnchorDate = state.selectedDate,
+            availableJobs = state.activeSelectableJobs,
+            allJobsById = state.allJobsById,
+            onLoadExistingShiftsForDates = { dates -> viewModel.loadExistingShiftsForDates(dates) },
+            onImportConfirmed = { drafts, weeks ->
+                viewModel.importOcrShifts(drafts, weeks)
+                showOcrImportDialog = false
+            },
+            onDismiss = { showOcrImportDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun ScheduleViewModeSwitcher(
     isMonthExpanded: Boolean,
-    onSelectMonthMode: (Boolean) -> Unit
+    onSelectMonthMode: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = WorkPayShapes.chip,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier

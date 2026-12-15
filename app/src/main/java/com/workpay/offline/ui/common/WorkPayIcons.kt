@@ -3,10 +3,13 @@ package com.workpay.offline.ui.common
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -21,6 +24,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Today
@@ -41,6 +46,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwipeVertical
 import androidx.compose.material.icons.outlined.Today
@@ -61,6 +68,8 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwipeVertical
 import androidx.compose.material.icons.rounded.Today
@@ -120,4 +129,11 @@ object WorkPayIcons {
     )
     val Download: ImageVector @Composable get() = pick(Icons.Rounded.Download, Icons.Outlined.Download, Icons.Filled.Download)
     val Upload: ImageVector @Composable get() = pick(Icons.Rounded.Upload, Icons.Outlined.Upload, Icons.Filled.Upload)
+    val Camera: ImageVector @Composable get() = pick(Icons.Rounded.PhotoCamera, Icons.Outlined.PhotoCamera, Icons.Filled.PhotoCamera)
+    val Gallery: ImageVector @Composable get() = pick(Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary, Icons.Filled.PhotoLibrary)
+    val RotateRight: ImageVector @Composable get() = pick(
+        Icons.AutoMirrored.Rounded.RotateRight,
+        Icons.AutoMirrored.Outlined.RotateRight,
+        Icons.AutoMirrored.Filled.RotateRight
+    )
 }

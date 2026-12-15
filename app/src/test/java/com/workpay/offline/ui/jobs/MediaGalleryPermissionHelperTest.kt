@@ -88,4 +88,22 @@ class MediaGalleryPermissionHelperTest {
             )
         )
     }
+
+    @Test
+    fun ocrCaptureDirHelpers_createInsideSubfolderAndDeleteAllFilesOnCleanup() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("workpay_ocr_test").toFile()
+        try {
+            val captureDir = java.io.File(tempRoot, "ocr_captures")
+            val f1 = MediaGalleryPermissionHelper.createOcrCaptureFileInDir(captureDir)
+            f1.writeText("dummy")
+            assertTrue(f1.exists())
+            assertEquals("ocr_captures", f1.parentFile?.name)
+
+            MediaGalleryPermissionHelper.cleanupOcrCaptureDir(captureDir)
+            assertFalse(f1.exists())
+            assertEquals(0, captureDir.listFiles()?.size ?: 0)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

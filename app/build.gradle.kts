@@ -12,8 +12,13 @@ android {
         applicationId = "com.workpay.offline"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.7.0"
+        versionCode = 8
+        versionName = "1.8.0"
+
+        ndk {
+            // Đóng gói riêng kiến trúc arm64-v8a cho bộ OCR offline để giữ kích thước APK gọn nhẹ
+            abiFilters += listOf("arm64-v8a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
@@ -49,6 +54,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -81,6 +89,7 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.google.mlkit.text.recognition)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

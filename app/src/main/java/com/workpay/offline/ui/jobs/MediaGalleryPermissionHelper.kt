@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 
 /**
  * Hỗ trợ xin phép và kiểm tra quyền truy cập Bộ sưu tầm ảnh theo đúng từng đời Android:
@@ -64,5 +66,36 @@ object MediaGalleryPermissionHelper {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
+    }
+
+    fun hasCameraPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun createOcrCaptureFile(context: Context): File {
+        return createOcrCaptureFileInDir(File(context.cacheDir, "ocr_captures"))
+    }
+
+    fun getUriForCaptureFile(context: Context, file: File): Uri {
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    fun cleanupOcrCaptureFiles(context: Context) {
+        cleanupOcrCaptureDir(File(context.cacheDir, "ocr_captures"))
+    }
+
+    fun createOcrCaptureFileInDir(captureDir: File): File {
+        if (!captureDir.exists()) captureDir.mkdirs()
+        return File(captureDir, "scan_${System.currentTimeMillis()}.jpg")
+    }
+
+    fun cleanupOcrCaptureDir(captureDir: File) {
+        if (!captureDir.exists()) return
+        captureDir.listFiles()?.forEach { file ->
+            runCatching { file.deleteRecursively() }
+        }
     }
 }
