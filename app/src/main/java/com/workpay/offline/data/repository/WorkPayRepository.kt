@@ -50,6 +50,12 @@ class WorkPayRepository(private val db: AppDatabase) {
     suspend fun getAllJobsOnce(): List<Job> =
         jobDao.getAllJobsOnce().map { it.toDomain() }
 
+    suspend fun getAllTemplatesOnce(): List<ShiftTemplate> =
+        templateDao.getAllTemplatesOnce().map { it.toDomain() }
+
+    suspend fun getPlannedShiftsFromDateOnce(fromDate: String): List<Shift> =
+        shiftDao.getPlannedShiftsFromDateOnce(fromDate).map { it.toDomain() }
+
     suspend fun getShiftsInRangeOnce(startDate: String, endDate: String): List<Shift> =
         shiftDao.getShiftsInRangeOnce(startDate, endDate).map { it.toDomain() }
 
@@ -202,6 +208,13 @@ class WorkPayRepository(private val db: AppDatabase) {
         if (shifts.isEmpty()) return
         db.withTransaction {
             shiftDao.insertShifts(shifts.map { ShiftEntity.fromDomain(it) })
+        }
+    }
+
+    suspend fun updateShiftsBatch(shifts: List<Shift>) {
+        if (shifts.isEmpty()) return
+        db.withTransaction {
+            shifts.forEach { shiftDao.updateShift(ShiftEntity.fromDomain(it)) }
         }
     }
 

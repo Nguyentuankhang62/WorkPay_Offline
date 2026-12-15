@@ -78,6 +78,7 @@ import com.workpay.offline.notification.AlarmClockLinker
 import com.workpay.offline.ui.common.AlarmStatusBannerCard
 import com.workpay.offline.ui.common.Formatters
 import com.workpay.offline.ui.common.FutureShiftAlarmDialog
+import com.workpay.offline.ui.common.RecurringShiftSyncDialog
 import com.workpay.offline.ui.common.ShiftAlarmBadgeChip
 import com.workpay.offline.ui.common.ShiftEditorMode
 import com.workpay.offline.ui.common.ShiftEditorSheet
@@ -401,6 +402,14 @@ fun ScheduleScreen(
                 }
                 futureAlarmTarget = null
             }
+        )
+    }
+
+    state.pendingRecurringSync?.let { pendingSync ->
+        RecurringShiftSyncDialog(
+            pending = pendingSync,
+            onConfirm = { selectedIds -> viewModel.confirmRecurringSync(selectedIds) },
+            onDismiss = { viewModel.dismissRecurringSync() }
         )
     }
 }

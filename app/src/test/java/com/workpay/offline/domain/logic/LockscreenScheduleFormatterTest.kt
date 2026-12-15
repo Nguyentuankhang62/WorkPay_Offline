@@ -80,4 +80,59 @@ class LockscreenScheduleFormatterTest {
         assertTrue(activeDay.collapsedText.contains("Phục vụ Cafe"))
         assertTrue(activeDay.collapsedText.contains("08:15"))
     }
+
+    @Test
+    fun formatTodayAndTomorrowSections_groupsHeadersOnce_withoutRepeatingPrefixPerRow_orLeakingPay() {
+        val today = java.time.LocalDate.of(2026, 12, 15)
+        val shifts = listOf(
+            Shift(
+                id = 1L, jobId = 1L, date = "2026-12-15",
+                startMinuteOfDay = 360, endMinuteOfDay = 660,
+                hourlyRateSnapshot = 25_000L, bonusAmount = 15_000L,
+                status = ShiftStatus.COMPLETED, note = "Lương bí mật"
+            ),
+            Shift(
+                id = 2L, jobId = 2L, date = "2026-12-15",
+                startMinuteOfDay = 780, endMinuteOfDay = 960,
+                hourlyRateSnapshot = 0L, status = ShiftStatus.PLANNED
+            ),
+            Shift(
+                id = 3L, jobId = 1L, date = "2026-12-16",
+                startMinuteOfDay = 1020, endMinuteOfDay = 1260,
+                hourlyRateSnapshot = 25_000L, status = ShiftStatus.PLANNED
+            ),
+            Shift(
+                id = 4L, jobId = 2L, date = "2026-12-16",
+                startMinuteOfDay = 420, endMinuteOfDay = 600,
+                hourlyRateSnapshot = 0L, status = ShiftStatus.PLANNED
+            )
+        )
+
+        val model = LockscreenScheduleFormatter.formatTodayAndTomorrowSections(today, shifts, jobs)
+
+        assertEquals("Lịch Hôm nay và Ngày mai", model.title)
+        assertEquals("Hôm nay", model.todayHeader)
+        assertEquals("Ngày mai", model.tomorrowHeader)
+        assertEquals(2, model.todayLines.size)
+        assertEquals(2, model.tomorrowLines.size)
+        assertFalse(model.todayLines.any { it.contains("Hôm nay") })
+        assertFalse(model.tomorrowLines.any { it.contains("Ngày mai") })
+        assertTrue(model.todayLines[0].contains("06:00 – 11:00"))
+        assertTrue(model.todayLines[0].contains("✓"))
+        assertTrue(model.tomorrowLines[0].contains("07:00 – 10:00"))
+
+        val allText = (listOf(model.title, model.collapsedText, model.todayHeader, model.tomorrowHeader) +
+            model.todayLines + model.tomorrowLines).joinToString(" ")
+        assertFalse(allText.contains("25000") || allText.contains("15000") || allText.contains("Lương bí mật"))
+    }
+
+    @Test
+    fun formatTodayAndTomorrowSections_handlesEmptyTodayAndEmptyTomorrowCleanly() {
+        val today = java.time.LocalDate.of(2026, 12, 15)
+        val model = LockscreenScheduleFormatter.formatTodayAndTomorrowSections(today, emptyList(), jobs)
+
+        assertEquals(listOf("• Trống lịch"), model.todayLines)
+        assertEquals(listOf("• Trống lịch"), model.tomorrowLines)
+        assertTrue(model.collapsedText.contains("trống", ignoreCase = true))
+    }
 }

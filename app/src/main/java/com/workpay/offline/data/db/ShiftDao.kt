@@ -19,6 +19,9 @@ interface ShiftDao {
     @Query("SELECT * FROM shifts ORDER BY date ASC, startMinuteOfDay ASC")
     suspend fun getAllShiftsOnce(): List<ShiftEntity>
 
+    @Query("SELECT * FROM shifts WHERE status = 'PLANNED' AND date >= :fromDate ORDER BY date ASC, startMinuteOfDay ASC")
+    suspend fun getPlannedShiftsFromDateOnce(fromDate: String): List<ShiftEntity>
+
     @Query("SELECT COUNT(*) FROM shifts WHERE jobId = :jobId")
     suspend fun countShiftsForJob(jobId: Long): Int
 

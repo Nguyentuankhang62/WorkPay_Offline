@@ -16,6 +16,15 @@ data class LockscreenScheduleContent(
     val expandedLines: List<String>
 )
 
+data class TodayTomorrowNotificationContent(
+    val title: String,
+    val collapsedText: String,
+    val todayHeader: String,
+    val todayLines: List<String>,
+    val tomorrowHeader: String,
+    val tomorrowLines: List<String>
+)
+
 data class WeekWidgetEntry(
     val label: String,
     val timeShort: String,
@@ -83,55 +92,80 @@ object LockscreenScheduleFormatter {
     }
 
     /**
-     * Định dạng thông báo cho thanh thông báo: Hiển thị đầy đủ lịch Hôm nay và Ngày mai.
+     * Định dạng thông báo cho thanh thông báo: Nhóm đúng 1 tiêu đề "Hôm nay" và 1 tiêu đề "Ngày mai",
+     * không lặp lại tiền tố ở từng dòng ca bên dưới và ẩn hoàn toàn thông tin lương.
      */
+    fun formatTodayAndTomorrowSections(
+        today: LocalDate,
+        shifts: List<Shift>,
+        jobsById: Map<Long, Job>
+    ): TodayTomorrowNotificationContent {
+        val todayStr = today.toString()
+        val tomorrowStr = today.plusDays(1).toString()
+
+        val todayShifts = shifts.filter { it.date == todayStr }.sortedBy { it.startMinuteOfDay }
+        val tomorrowShifts = shifts.filter { it.date == tomorrowStr }.sortedBy { it.startMinuteOfDay }
+
+        val todayLines = if (todayShifts.isEmpty()) {
+            listOf("• Trống lịch")
+        } else {
+            todayShifts.map { s ->
+                val job = jobsById[s.jobId]
+                val done = if (s.status == ShiftStatus.COMPLETED && job?.isPaid == true) " ✓" else ""
+                "• ${Formatters.formatTimeRange(s.startMinuteOfDay, s.endMinuteOfDay)} — ${job?.name ?: "Lịch"}$done"
+            }
+        }
+
+        val tomorrowLines = if (tomorrowShifts.isEmpty()) {
+            listOf("• Trống lịch")
+        } else {
+            tomorrowShifts.map { s ->
+                val job = jobsById[s.jobId]
+                "• ${Formatters.formatTimeRange(s.startMinuteOfDay, s.endMinuteOfDay)} — ${job?.name ?: "Lịch"}"
+            }
+        }
+
+        val collapsed = when {
+            todayShifts.isNotEmpty() -> {
+                val first = todayShifts.first()
+                val extraToday = if (todayShifts.size > 1) " (+${todayShifts.size - 1})" else ""
+                val tomorrowHint = if (tomorrowShifts.isNotEmpty()) " • Mai: ${tomorrowShifts.size} mục" else ""
+                "Hôm nay: ${Formatters.formatTimeRange(first.startMinuteOfDay, first.endMinuteOfDay)} ${jobsById[first.jobId]?.name ?: ""}$extraToday$tomorrowHint"
+            }
+            tomorrowShifts.isNotEmpty() -> {
+                val first = tomorrowShifts.first()
+                "Hôm nay trống • Mai: ${Formatters.formatTimeRange(first.startMinuteOfDay, first.endMinuteOfDay)} ${jobsById[first.jobId]?.name ?: ""}"
+            }
+            else -> "Hôm nay và Ngày mai trống lịch làm và học"
+        }
+
+        return TodayTomorrowNotificationContent(
+            title = "Lịch Hôm nay và Ngày mai",
+            collapsedText = collapsed,
+            todayHeader = "Hôm nay",
+            todayLines = todayLines,
+            tomorrowHeader = "Ngày mai",
+            tomorrowLines = tomorrowLines
+        )
+    }
+
     fun formatTodayAndTomorrow(
         today: LocalDate,
         shifts: List<Shift>,
         jobsById: Map<Long, Job>
     ): LockscreenScheduleContent {
-        val todayStr = today.toString()
-        val tomorrow = today.plusDays(1)
-        val tomorrowStr = tomorrow.toString()
-
-        val todayShifts = shifts.filter { it.date == todayStr }.sortedBy { it.startMinuteOfDay }
-        val tomorrowShifts = shifts.filter { it.date == tomorrowStr }.sortedBy { it.startMinuteOfDay }
-
-        val lines = mutableListOf<String>()
-        if (todayShifts.isEmpty()) {
-            lines.add("Hôm nay: Trống lịch")
-        } else {
-            todayShifts.forEach { s ->
-                val job = jobsById[s.jobId]
-                val done = if (s.status == ShiftStatus.COMPLETED && job?.isPaid == true) " ✓" else ""
-                lines.add("Hôm nay • ${Formatters.formatTimeRange(s.startMinuteOfDay, s.endMinuteOfDay)} • ${job?.name ?: "Lịch"}$done")
-            }
+        val sections = formatTodayAndTomorrowSections(today, shifts, jobsById)
+        val lines = buildList {
+            add(sections.todayHeader)
+            addAll(sections.todayLines)
+            add(sections.tomorrowHeader)
+            addAll(sections.tomorrowLines)
         }
-
-        if (tomorrowShifts.isEmpty()) {
-            lines.add("Ngày mai: Trống lịch")
-        } else {
-            tomorrowShifts.forEach { s ->
-                val job = jobsById[s.jobId]
-                lines.add("Ngày mai • ${Formatters.formatTimeRange(s.startMinuteOfDay, s.endMinuteOfDay)} • ${job?.name ?: "Lịch"}")
-            }
-        }
-
-        val title = "Hôm nay (${todayShifts.size}) và Ngày mai (${tomorrowShifts.size})"
-        val collapsed = when {
-            todayShifts.isNotEmpty() -> {
-                val first = todayShifts.first()
-                "Nay: ${Formatters.formatTimeRange(first.startMinuteOfDay, first.endMinuteOfDay)} ${jobsById[first.jobId]?.name ?: ""}" +
-                    if (tomorrowShifts.isNotEmpty()) " | Mai: ${tomorrowShifts.size} mục" else ""
-            }
-            tomorrowShifts.isNotEmpty() -> {
-                val first = tomorrowShifts.first()
-                "Nay trống | Mai: ${Formatters.formatTimeRange(first.startMinuteOfDay, first.endMinuteOfDay)} ${jobsById[first.jobId]?.name ?: ""}"
-            }
-            else -> "Hôm nay và Ngày mai trống lịch làm và học"
-        }
-
-        return LockscreenScheduleContent(title = title, collapsedText = collapsed, expandedLines = lines)
+        return LockscreenScheduleContent(
+            title = sections.title,
+            collapsedText = sections.collapsedText,
+            expandedLines = lines
+        )
     }
 
     /**

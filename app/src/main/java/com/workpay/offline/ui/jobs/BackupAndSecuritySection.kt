@@ -128,6 +128,32 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
         }
     }
 
+    val exportExcelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val targetMonth = csvExportMonth
+                val res = runCatching {
+                    val xlsxBytes = viewModel.buildMonthlyExcelBytes(targetMonth)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { stream ->
+                            stream.write(xlsxBytes)
+                        } ?: error("Không thể mở file Excel đích.")
+                    }
+                }
+                viewModel.postStatusMessage(
+                    res.fold(
+                        onSuccess = { "Đã xuất bảng công Excel (.xlsx) thành công!" },
+                        onFailure = { "Lỗi xuất Excel: ${it.message}" }
+                    )
+                )
+            }
+        }
+    }
+
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
@@ -411,7 +437,7 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Tháng xuất CSV:", style = MaterialTheme.typography.bodyMedium)
+                    Text("Tháng xuất bảng công:", style = MaterialTheme.typography.bodyMedium)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { csvExportMonth = csvExportMonth.minusMonths(1) }) {
                             Icon(WorkPayIcons.ChevronLeft, contentDescription = "Tháng trước")
@@ -427,14 +453,21 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                     }
                 }
 
-                OutlinedButton(
-                    onClick = { exportCsvLauncher.launch("bang_cong_${csvExportMonth}.csv") },
+                Button(
+                    onClick = { exportExcelLauncher.launch("bang_luong_${csvExportMonth}.xlsx") },
                     shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(WorkPayIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Xuất bảng công Excel (CSV)", maxLines = 1)
+                    Text("Xuất bảng công Excel (.xlsx)", maxLines = 1)
+                }
+
+                TextButton(
+                    onClick = { exportCsvLauncher.launch("bang_cong_${csvExportMonth}.csv") },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Hoặc xuất bản CSV thô (.csv)", maxLines = 1)
                 }
             }
         }
