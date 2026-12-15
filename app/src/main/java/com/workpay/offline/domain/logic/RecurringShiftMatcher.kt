@@ -189,6 +189,32 @@ object RecurringShiftMatcher {
         )
     }
 
+    fun formatSyncResultMessage(
+        jobName: String,
+        syncedTotalCount: Int,
+        skippedConflictDates: List<String>
+    ): String {
+        return buildString {
+            if (syncedTotalCount <= 1) {
+                append("Đã cập nhật lịch $jobName.")
+            } else {
+                append("Đã đồng bộ $syncedTotalCount buổi lịch $jobName.")
+            }
+            if (skippedConflictDates.isNotEmpty()) {
+                val previewDates = skippedConflictDates
+                    .take(3)
+                    .joinToString(", ") { isoDate ->
+                        runCatching {
+                            val d = LocalDate.parse(isoDate)
+                            "%02d/%02d".format(d.dayOfMonth, d.monthValue)
+                        }.getOrDefault(isoDate)
+                    }
+                val suffix = if (skippedConflictDates.size > 3) ", ..." else ""
+                append(" Bỏ qua ${skippedConflictDates.size} ngày bị trùng giờ ($previewDates$suffix).")
+            }
+        }
+    }
+
     private fun applyPatchToShift(
         shift: Shift,
         patch: ShiftEditPatch,

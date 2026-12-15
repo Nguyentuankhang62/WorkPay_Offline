@@ -128,4 +128,16 @@ class RecurringShiftMatcherTest {
         )
         assertFalse(patch.hasAnyChange)
     }
+
+    @Test
+    fun formatSyncResultMessage_includesSpecificSkippedConflictDates() {
+        val msg = RecurringShiftMatcher.formatSyncResultMessage(
+            jobName = "Lịch học T4",
+            syncedTotalCount = 3,
+            skippedConflictDates = listOf("2026-12-23", "2026-12-30")
+        )
+        assertTrue(msg.contains("Đã đồng bộ 3 buổi lịch Lịch học T4"))
+        assertTrue(msg.contains("23/12"))
+        assertTrue(msg.contains("30/12"))
+    }
 }

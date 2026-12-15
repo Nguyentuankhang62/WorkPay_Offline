@@ -500,16 +500,11 @@ class ScheduleViewModel(
             val allToPersist = listOf(batchResult.primaryShift) + batchResult.updatedTargets
             repository.updateShiftsBatch(allToPersist)
 
-            val baseMsg = buildString {
-                if (batchResult.updatedTargets.isEmpty()) {
-                    append("Đã cập nhật lịch ${pending.job.name}.")
-                } else {
-                    append("Đã đồng bộ ${allToPersist.size} buổi lịch ${pending.job.name}.")
-                }
-                if (batchResult.skippedConflictDates.isNotEmpty()) {
-                    append(" Bỏ qua ${batchResult.skippedConflictDates.size} ngày bị trùng giờ.")
-                }
-            }
+            val baseMsg = RecurringShiftMatcher.formatSyncResultMessage(
+                jobName = pending.job.name,
+                syncedTotalCount = if (batchResult.updatedTargets.isEmpty()) 1 else allToPersist.size,
+                skippedConflictDates = batchResult.skippedConflictDates
+            )
 
             val alarmRelevantChanged = pending.patch.alarmChanged ||
                 pending.patch.timeRange != null ||

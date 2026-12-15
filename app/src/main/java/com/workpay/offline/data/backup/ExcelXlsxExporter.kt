@@ -420,22 +420,22 @@ object ExcelXlsxExporter {
             append("</mergeCells>\n")
         }
 
-        return """
-            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-                <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-                <dimension ref="A1:L$detTotalRow"/>
-                <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
-                <sheetFormatPr defaultRowHeight="20"/>
-                $colsXml
-                <sheetData>
-                $rowsXml
-                </sheetData>
-                $mergesXml
-                <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
-                <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/>
-            </worksheet>
-        """.trimIndent()
+        return buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+            append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\n")
+            append("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>\n")
+            append("<dimension ref=\"A1:L$detTotalRow\"/>\n")
+            append("<sheetViews><sheetView tabSelected=\"1\" workbookViewId=\"0\"/></sheetViews>\n")
+            append("<sheetFormatPr defaultRowHeight=\"20\"/>\n")
+            append(colsXml)
+            append("<sheetData>\n")
+            append(rowsXml)
+            append("</sheetData>\n")
+            append(mergesXml)
+            append("<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/>\n")
+            append("<pageSetup orientation=\"landscape\" paperSize=\"9\" fitToWidth=\"1\" fitToHeight=\"0\"/>\n")
+            append("</worksheet>")
+        }
     }
 
     private fun StringBuilder.appendMergedRow(

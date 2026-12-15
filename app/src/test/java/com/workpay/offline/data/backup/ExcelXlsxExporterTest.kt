@@ -11,8 +11,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.StringReader
 import java.time.LocalDate
 import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.xml.sax.InputSource
 
 class ExcelXlsxExporterTest {
 
@@ -151,5 +154,35 @@ class ExcelXlsxExporterTest {
         assertTrue(sheetXml.contains("'=HYPERLINK(\"x\") &amp; +tip - @note"))
         assertTrue(sheetXml.contains("'@Phụ cấp + thêm"))
         assertFalse(sheetXml.contains("\u0001"))
+    }
+
+    @Test
+    fun generateMonthlyWorkbookBytes_producesWellFormedXmlWithNoLeadingWhitespaceInProlog() {
+        val jobs = listOf(
+            Job(id = 1L, name = "Cafe", hourlyRate = 25_000L, colorHex = "#0A6B4C", isPaid = true)
+        )
+        val shifts = listOf(
+            Shift(
+                id = 1L, jobId = 1L, date = "2026-12-10",
+                startMinuteOfDay = 480, endMinuteOfDay = 720,
+                hourlyRateSnapshot = 25_000L, status = ShiftStatus.COMPLETED
+            )
+        )
+
+        val bytes = ExcelXlsxExporter.generateMonthlyWorkbookBytes(
+            yearMonth = "2026-12",
+            jobs = jobs,
+            shifts = shifts,
+            adjustments = emptyList(),
+            exportedDate = LocalDate.of(2026, 12, 15)
+        )
+        val entries = unzipEntries(bytes)
+        val dbf = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }
+        entries.forEach { (name, xml) ->
+            assertTrue("$name must start directly with <?xml without leading whitespace", xml.startsWith("<?xml"))
+            dbf.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+        }
     }
 }
