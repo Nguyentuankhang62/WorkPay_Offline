@@ -3,6 +3,7 @@ package com.workpay.offline.ui.jobs
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,6 +73,8 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
     val scope = rememberCoroutineScope()
 
     var csvExportMonth by remember { mutableStateOf(YearMonth.now()) }
+    var showPhotoPermissionRationale by remember { mutableStateOf(false) }
+    var showPhotoDeniedSettingsAction by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -178,11 +181,28 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
         }
     }
 
-    val pickLockscreenPhotoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+    val pickGalleryPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.applyWeekScheduleToLockscreenWallpaper(context, uri)
+            showPhotoDeniedSettingsAction = false
+            viewModel.openWallpaperEditor(context, uri)
+        }
+    }
+
+    val photoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (MediaGalleryPermissionHelper.hasGrantedPhotoAccess(Build.VERSION.SDK_INT, results)) {
+            showPhotoDeniedSettingsAction = false
+            pickGalleryPhotoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } else {
+            showPhotoDeniedSettingsAction = true
+            viewModel.postStatusMessage(
+                "Bạn chưa cấp quyền truy cập Ảnh nên app chưa thể mở Bộ sưu tầm."
+            )
         }
     }
 
@@ -306,13 +326,30 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                 }
 
                 Button(
-                    onClick = { pickLockscreenPhotoLauncher.launch(arrayOf("image/*")) },
+                    onClick = {
+                        if (MediaGalleryPermissionHelper.hasUsablePhotoAccess(context)) {
+                            showPhotoDeniedSettingsAction = false
+                            pickGalleryPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        } else {
+                            showPhotoPermissionRationale = true
+                        }
+                    },
                     shape = WorkPayShapes.button,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(WorkPayIcons.LockscreenPin, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Chọn ảnh nền và Đè khung lịch tuần lên Màn hình khóa", maxLines = 1)
+                    Text("Chọn ảnh Bộ sưu tầm và Căn chỉnh lịch khóa", maxLines = 1)
+                }
+
+                if (showPhotoDeniedSettingsAction) {
+                    TextButton(
+                        onClick = { MediaGalleryPermissionHelper.openAppPermissionSettings(context) }
+                    ) {
+                        Text("Mở Cài đặt quyền Ảnh để cấp phép cho WorkPay →")
+                    }
                 }
             }
         }
@@ -491,6 +528,47 @@ fun BackupAndSecuritySection(viewModel: JobsViewModel) {
                 TextButton(onClick = { viewModel.cancelPendingRestore() }) {
                     Text("Hủy")
                 }
+            }
+        )
+    }
+
+    if (showPhotoPermissionRationale) {
+        AlertDialog(
+            onDismissRequest = { showPhotoPermissionRationale = false },
+            title = { Text("Xin phép truy cập Bộ sưu tầm ảnh") },
+            text = {
+                Text(
+                    "WorkPay Offline chỉ dùng quyền đọc ảnh để mở đúng tấm ảnh bạn tự chọn làm nền Màn hình khóa ngay trên máy. Ứng dụng hoàn toàn ngoại tuyến và không tải ảnh đi đâu."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPhotoPermissionRationale = false
+                        val perms = MediaGalleryPermissionHelper.requiredPhotoPermissionsForSdk().toTypedArray()
+                        photoPermissionLauncher.launch(perms)
+                    }
+                ) {
+                    Text("Cho phép chọn ảnh")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPhotoPermissionRationale = false }) {
+                    Text("Để sau")
+                }
+            }
+        )
+    }
+
+    state.pendingWallpaperEdit?.let { pendingEdit ->
+        LockscreenWallpaperEditorDialog(
+            previewBitmap = pendingEdit.previewBitmap,
+            weekColumns = pendingEdit.weekColumns,
+            initialAppearance = state.appearance,
+            isApplying = pendingEdit.isApplying,
+            onDismiss = { viewModel.dismissWallpaperEditor() },
+            onConfirmApply = { updatedAppearance ->
+                viewModel.confirmWallpaperEditor(context, updatedAppearance)
             }
         )
     }

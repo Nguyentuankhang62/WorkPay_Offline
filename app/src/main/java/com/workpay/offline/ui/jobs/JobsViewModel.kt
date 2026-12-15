@@ -1,6 +1,7 @@
 package com.workpay.offline.ui.jobs
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.workpay.offline.data.backup.ExcelXlsxExporter
 import com.workpay.offline.data.prefs.UserPreferencesRepository
 import com.workpay.offline.data.repository.WorkPayRepository
 import com.workpay.offline.domain.logic.ShiftAlarmCalculator
+import com.workpay.offline.domain.logic.WeekWidgetDayColumn
 import com.workpay.offline.domain.model.AppAppearanceConfig
 import com.workpay.offline.domain.model.AppColorPreset
 import com.workpay.offline.domain.model.AppIconStyle
@@ -31,6 +33,13 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 
+data class PendingWallpaperEditState(
+    val imageUri: Uri,
+    val previewBitmap: Bitmap,
+    val weekColumns: List<WeekWidgetDayColumn>,
+    val isApplying: Boolean = false
+)
+
 data class JobsUiState(
     val activePaidJobs: List<Job> = emptyList(),
     val activePersonalItems: List<Job> = emptyList(),
@@ -40,7 +49,8 @@ data class JobsUiState(
     val lockscreenScheduleEnabled: Boolean = false,
     val appearance: AppAppearanceConfig = AppAppearanceConfig(),
     val pendingRestorePayload: BackupPayload? = null,
-    val statusBanner: UiBannerState? = null
+    val statusBanner: UiBannerState? = null,
+    val pendingWallpaperEdit: PendingWallpaperEditState? = null
 )
 
 /**
@@ -54,14 +64,15 @@ class JobsViewModel(
 
     private val statusBannerFlow = MutableStateFlow<UiBannerState?>(null)
     private val pendingRestoreFlow = MutableStateFlow<BackupPayload?>(null)
+    private val pendingWallpaperEditFlow = MutableStateFlow<PendingWallpaperEditState?>(null)
 
     val uiState: StateFlow<JobsUiState> = combine(
         repository.observeAllJobs(),
         repository.observeAllTemplates(),
         prefs.biometricPayrollEnabledFlow,
         combine(prefs.lockscreenScheduleEnabledFlow, prefs.appearanceConfigFlow) { l, a -> l to a },
-        combine(pendingRestoreFlow, statusBannerFlow) { a, b -> a to b }
-    ) { allJobs, templates, biometricEnabled, (lockscreenEnabled, appearance), (pendingRestore, banner) ->
+        combine(pendingRestoreFlow, statusBannerFlow, pendingWallpaperEditFlow) { a, b, c -> Triple(a, b, c) }
+    ) { allJobs, templates, biometricEnabled, (lockscreenEnabled, appearance), (pendingRestore, banner, wallpaperEdit) ->
         JobsUiState(
             activePaidJobs = allJobs.filter { it.isActive && it.isPaid },
             activePersonalItems = allJobs.filter { it.isActive && !it.isPaid },
@@ -71,7 +82,8 @@ class JobsViewModel(
             lockscreenScheduleEnabled = lockscreenEnabled,
             appearance = appearance,
             pendingRestorePayload = pendingRestore,
-            statusBanner = banner
+            statusBanner = banner,
+            pendingWallpaperEdit = wallpaperEdit
         )
     }.stateIn(
         scope = viewModelScope,
@@ -212,15 +224,75 @@ class JobsViewModel(
         viewModelScope.launch { prefs.setWidgetOpacityPercent(percent) }
     }
 
+    fun openWallpaperEditor(context: Context, imageUri: Uri) {
+        viewModelScope.launch {
+            val loaded = runCatching {
+                val preview = withContext(Dispatchers.IO) {
+                    LockscreenWallpaperRenderer.decodePreviewBitmap(context, imageUri)
+                } ?: error("Không thể đọc ảnh vừa chọn từ Bộ sưu tầm.")
+                val columns = loadCurrentWeekColumns()
+                PendingWallpaperEditState(
+                    imageUri = imageUri,
+                    previewBitmap = preview,
+                    weekColumns = columns
+                )
+            }
+            loaded.onSuccess { editorState ->
+                pendingWallpaperEditFlow.value = editorState
+            }.onFailure { err ->
+                statusBannerFlow.value = UiBannerState("Không thể mở ảnh đã chọn: ${err.message}")
+            }
+        }
+    }
+
+    fun dismissWallpaperEditor() {
+        pendingWallpaperEditFlow.value = null
+    }
+
+    fun confirmWallpaperEditor(context: Context, updatedAppearance: AppAppearanceConfig) {
+        val current = pendingWallpaperEditFlow.value ?: return
+        pendingWallpaperEditFlow.value = current.copy(isApplying = true)
+        viewModelScope.launch {
+            val result = runCatching {
+                prefs.setWidgetBgColor(updatedAppearance.widgetBgColor)
+                prefs.setWidgetOpacityPercent(updatedAppearance.widgetOpacityPercent)
+                prefs.setLockscreenOverlayPlacement(
+                    centerXRatio = updatedAppearance.lockscreenCardCenterXRatio,
+                    topRatio = updatedAppearance.lockscreenCardTopRatio,
+                    widthFraction = updatedAppearance.lockscreenCardWidthFraction
+                )
+                withContext(Dispatchers.IO) {
+                    LockscreenWallpaperRenderer.applyWeekScheduleToLockscreenWallpaper(
+                        context = context,
+                        imageUri = current.imageUri,
+                        columns = current.weekColumns,
+                        appearance = updatedAppearance
+                    )
+                }
+            }
+            pendingWallpaperEditFlow.value = null
+            statusBannerFlow.value = UiBannerState(
+                result.fold(
+                    onSuccess = { "Đã đặt ảnh nền Màn hình khóa kèm khung lịch tuần theo đúng vị trí bạn vừa căn!" },
+                    onFailure = { "Không thể đặt ảnh nền khóa: ${it.message}" }
+                )
+            )
+        }
+    }
+
+    private suspend fun loadCurrentWeekColumns(): List<WeekWidgetDayColumn> {
+        val today = LocalDate.now()
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val sunday = monday.plusDays(6)
+        val jobs = repository.getAllJobsOnce()
+        val shifts = repository.getShiftsInRangeOnce(monday.toString(), sunday.toString())
+        return LockscreenWallpaperRenderer.buildColumnsForToday(shifts, jobs)
+    }
+
     fun applyWeekScheduleToLockscreenWallpaper(context: Context, imageUri: Uri) {
         viewModelScope.launch {
             val result = runCatching {
-                val today = LocalDate.now()
-                val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-                val sunday = monday.plusDays(6)
-                val jobs = repository.getAllJobsOnce()
-                val shifts = repository.getShiftsInRangeOnce(monday.toString(), sunday.toString())
-                val columns = LockscreenWallpaperRenderer.buildColumnsForToday(shifts, jobs)
+                val columns = loadCurrentWeekColumns()
                 val appearance = uiState.value.appearance
                 withContext(Dispatchers.IO) {
                     LockscreenWallpaperRenderer.applyWeekScheduleToLockscreenWallpaper(
