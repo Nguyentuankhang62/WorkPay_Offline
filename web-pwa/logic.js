@@ -1,4 +1,5 @@
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
+export const MAX_ALARM_LEAD_MINUTES = 360;
 
 export function formatVnd(amount) {
   const n = Math.round(Number(amount) || 0);
@@ -47,7 +48,6 @@ export function addDaysIso(dateStr, deltaDays) {
 }
 
 export function dayOfWeekIso(dateStr) {
-  // Tra ve 1 (Thu 2) -> 7 (Chu nhat) giong java.time.DayOfWeek
   const jsDay = parseLocalIsoDate(dateStr).getDay();
   return jsDay === 0 ? 7 : jsDay;
 }
@@ -64,6 +64,38 @@ export function formatVietnameseDate(dateStr) {
   } catch {
     return dateStr;
   }
+}
+
+export function formatCyclePeriod(yearMonth) {
+  const [y, m] = yearMonth.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  return `01/${String(m).padStart(2, '0')}/${y} - ${String(lastDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+}
+
+export function sanitizeAlarmLeadMinutes(leadMinutes) {
+  if (leadMinutes == null || leadMinutes === '') return null;
+  const n = Number(leadMinutes);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.max(0, Math.min(MAX_ALARM_LEAD_MINUTES, Math.round(n)));
+}
+
+export function resolveEffectiveAlarmLead(job, template = null) {
+  if (template && template.disableAlarm) return null;
+  const rawLead = (template && template.alarmLeadMinutes != null)
+    ? template.alarmLeadMinutes
+    : (job ? job.defaultAlarmLeadMinutes : null);
+  return sanitizeAlarmLeadMinutes(rawLead);
+}
+
+export function computeAlarmMinuteOfDay(startMinuteOfDay, leadMinutes) {
+  const safeStart = Math.max(0, Math.min(1439, Number(startMinuteOfDay) || 0));
+  const safeLead = Math.max(0, Math.min(MAX_ALARM_LEAD_MINUTES, Number(leadMinutes) || 0));
+  return (((safeStart - safeLead) % 1440) + 1440) % 1440;
+}
+
+export function isPreviousDayAlarm(startMinuteOfDay, alarmMinuteOfDay) {
+  if (alarmMinuteOfDay == null) return false;
+  return Math.max(0, Math.min(1439, Number(alarmMinuteOfDay))) > Math.max(0, Math.min(1439, Number(startMinuteOfDay)));
 }
 
 export function computeAutoAllowance(job, startMinuteOfDay) {
@@ -231,6 +263,261 @@ export function generateWeeklyDates(anchorDateStr, selectedIsoDays, weeksCount) 
   return results;
 }
 
+export function findMatchingFuturePlannedShifts(originalShift, candidateShifts, todayDate) {
+  if (!originalShift) return [];
+  const origDow = dayOfWeekIso(originalShift.date);
+  return (Array.isArray(candidateShifts) ? candidateShifts : [])
+    .filter((s) =>
+      s &&
+      s.id !== originalShift.id &&
+      s.status === 'PLANNED' &&
+      s.date >= todayDate &&
+      s.jobId === originalShift.jobId &&
+      s.startMinuteOfDay === originalShift.startMinuteOfDay &&
+      s.endMinuteOfDay === originalShift.endMinuteOfDay
+    )
+    .sort((a, b) => (a.date === b.date ? a.startMinuteOfDay - b.startMinuteOfDay : a.date.localeCompare(b.date)))
+    .map((shift) => ({
+      shift,
+      sameDayOfWeekAsOriginal: dayOfWeekIso(shift.date) === origDow
+    }));
+}
+
+export function computeShiftEditPatch(originalShift, edited) {
+  const jobChanged = edited.jobId !== originalShift.jobId;
+  const timeChanged =
+    edited.startMinuteOfDay !== originalShift.startMinuteOfDay ||
+    edited.endMinuteOfDay !== originalShift.endMinuteOfDay;
+  const multiplierChanged = Number(edited.multiplier) !== Number(originalShift.multiplier);
+  const bonusChanged = Number(edited.bonusAmount) !== Number(originalShift.bonusAmount);
+  const noteChanged = String(edited.note || '') !== String(originalShift.note || '');
+  const origAlarm = originalShift.alarmMinuteOfDay ?? null;
+  const editAlarm = edited.alarmMinuteOfDay ?? null;
+  const alarmChanged = origAlarm !== editAlarm;
+
+  return {
+    jobId: jobChanged ? edited.jobId : null,
+    hourlyRateSnapshot: jobChanged ? edited.hourlyRateSnapshot : null,
+    timeRange: timeChanged ? [edited.startMinuteOfDay, edited.endMinuteOfDay] : null,
+    multiplier: multiplierChanged ? Number(edited.multiplier) : null,
+    bonusAmount: bonusChanged ? Number(edited.bonusAmount) : null,
+    note: noteChanged ? String(edited.note || '') : null,
+    alarmMinuteOfDay: alarmChanged ? editAlarm : null,
+    alarmChanged,
+    hasAnyChange: jobChanged || timeChanged || multiplierChanged || bonusChanged || noteChanged || alarmChanged
+  };
+}
+
+export function applyRecurringSyncPatch(selectedTargets, patch, allShifts, jobsById) {
+  let updatedCount = 0;
+  const skippedConflictDates = [];
+  const updatedIds = [];
+
+  for (const target of selectedTargets) {
+    const newStart = patch.timeRange ? patch.timeRange[0] : target.startMinuteOfDay;
+    const newEnd = patch.timeRange ? patch.timeRange[1] : target.endMinuteOfDay;
+
+    if (patch.timeRange) {
+      const nearby = allShifts.filter((s) =>
+        s.date === target.date ||
+        s.date === addDaysIso(target.date, -1) ||
+        s.date === addDaysIso(target.date, 1)
+      );
+      const conflicts = findConflicts(target.date, newStart, newEnd, nearby, jobsById, target.id);
+      if (conflicts.length > 0) {
+        skippedConflictDates.push(target.date);
+        continue;
+      }
+    }
+
+    if (patch.jobId != null) {
+      target.jobId = patch.jobId;
+      target.hourlyRateSnapshot = patch.hourlyRateSnapshot ?? target.hourlyRateSnapshot;
+    }
+    if (patch.timeRange) {
+      target.startMinuteOfDay = newStart;
+      target.endMinuteOfDay = newEnd;
+    }
+    if (patch.multiplier != null) target.multiplier = patch.multiplier;
+    if (patch.bonusAmount != null) target.bonusAmount = patch.bonusAmount;
+    if (patch.note != null) target.note = patch.note;
+    if (patch.alarmChanged) target.alarmMinuteOfDay = patch.alarmMinuteOfDay;
+    updatedCount += 1;
+    updatedIds.push(target.id);
+  }
+
+  return { updatedCount, skippedConflictDates, updatedIds };
+}
+
+function foldAscii(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+function parseTokenMinute(hourStr, minStr) {
+  const h = Number(hourStr);
+  const m = minStr ? Number(minStr) : 0;
+  if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function detectWeekdayFromLine(foldedLine) {
+  if (/(chu nhat|\bcn\b|\bsun\b|\bsunday\b)/.test(foldedLine)) return 7;
+  const match = foldedLine.match(/(?:thu\s*|\bt\s*)([2-7])\b/);
+  if (match) return Number(match[1]) - 1;
+  if (/\bmon(?:day)?\b/.test(foldedLine)) return 1;
+  if (/\btue(?:sday)?\b/.test(foldedLine)) return 2;
+  if (/\bwed(?:nesday)?\b/.test(foldedLine)) return 3;
+  if (/\bthu(?:rsday)?\b/.test(foldedLine)) return 4;
+  if (/\bfri(?:day)?\b/.test(foldedLine)) return 5;
+  if (/\bsat(?:urday)?\b/.test(foldedLine)) return 6;
+  return null;
+}
+
+function resolveDateToken(dayStr, monthStr, yearStr, anchorMondayIso) {
+  const d = Number(dayStr);
+  const m = Number(monthStr);
+  const anchorYear = Number(anchorMondayIso.slice(0, 4));
+  let y = yearStr ? Number(yearStr) : anchorYear;
+  if (y < 100) y += 2000;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const candidate = new Date(y, m - 1, d);
+  if (candidate.getMonth() !== m - 1 || candidate.getDate() !== d) return null;
+  return toLocalIsoDate(candidate);
+}
+
+export function parseScheduleText(rawText, anchorMondayIso) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return { items: [], looksLikeSchoolSchedule: false };
+
+  const foldedAll = foldAscii(lines.join(' '));
+  const looksLikeSchoolSchedule =
+    foldedAll.includes('tiet:') ||
+    foldedAll.includes('phong:') ||
+    foldedAll.includes('lms') ||
+    foldedAll.includes('thoi khoa bieu');
+
+  const timeRangeRegex = /(\d{1,2})\s*[:hg]\s*(\d{0,2})\s*(?:-|–|—|->|đến|den|to)\s*(\d{1,2})\s*(?:[:hg])?\s*(\d{0,2})/gi;
+  const dateRegex = /(?<!\d)(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{2,4}))?(?!\d)/;
+
+  const items = [];
+  let activeDate = anchorMondayIso;
+  let lastSubjectOrRoom = '';
+  let seq = 1;
+
+  for (const line of lines) {
+    const folded = foldAscii(line);
+    const dMatch = line.match(dateRegex);
+    if (dMatch) {
+      const resolved = resolveDateToken(dMatch[1], dMatch[2], dMatch[3], anchorMondayIso);
+      if (resolved) activeDate = resolved;
+    } else {
+      const dow = detectWeekdayFromLine(folded);
+      if (dow != null) {
+        activeDate = addDaysIso(anchorMondayIso, dow - 1);
+      }
+    }
+
+    const matches = [...line.matchAll(timeRangeRegex)];
+    if (matches.length === 0) {
+      if (!/^(tiet|phong|lms|de cuong|stt|ca|mon|tue|wed|thu|fri|sat|sun)/i.test(folded) && line.length >= 3 && line.length <= 60) {
+        lastSubjectOrRoom = line;
+      }
+      continue;
+    }
+
+    for (const m of matches) {
+      const startMin = parseTokenMinute(m[1], m[2]);
+      const endRaw = parseTokenMinute(m[3], m[4]);
+      if (startMin == null || endRaw == null) continue;
+      const endMin = endRaw <= startMin ? endRaw + 1440 : endRaw;
+      const remainder = line
+        .replace(m[0], '')
+        .replace(dateRegex, '')
+        .replace(/^[:\-–,\s]+|[:\-–,\s]+$/g, '')
+        .trim();
+      const note = remainder || lastSubjectOrRoom;
+      items.push({
+        tempId: seq++,
+        date: activeDate,
+        startMinuteOfDay: startMin,
+        endMinuteOfDay: endMin,
+        note,
+        isSchoolLike: looksLikeSchoolSchedule
+      });
+    }
+  }
+
+  return { items, looksLikeSchoolSchedule };
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatIcsDateTimeLocal(dateStr, minuteOfDay) {
+  const dayOffset = Math.floor(minuteOfDay / 1440);
+  const actualDate = dayOffset > 0 ? addDaysIso(dateStr, dayOffset) : dateStr;
+  const m = ((minuteOfDay % 1440) + 1440) % 1440;
+  const hh = Math.floor(m / 60);
+  const mm = m % 60;
+  return `${actualDate.replace(/-/g, '')}T${pad2(hh)}${pad2(mm)}00`;
+}
+
+export function generateShiftIcs(shifts, jobsById) {
+  const safeShifts = Array.isArray(shifts) ? shifts : [];
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//WorkPay Offline//PWA v1.8//VI',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH'
+  ];
+
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+
+  for (const s of safeShifts) {
+    const job = jobsById[s.jobId];
+    const title = job ? job.name : 'Ca làm WorkPay';
+    const dtStart = formatIcsDateTimeLocal(s.date, s.startMinuteOfDay);
+    const dtEnd = formatIcsDateTimeLocal(s.date, s.endMinuteOfDay);
+    const descParts = [];
+    if (s.note) descParts.push(s.note);
+    if (job && job.isPaid) descParts.push(`Thu nhập dự kiến: ${formatVnd(calculateShiftPay(s))}`);
+
+    lines.push('BEGIN:VEVENT');
+    lines.push(`UID:workpay-${s.id}-${s.date}@workpay.offline`);
+    lines.push(`DTSTAMP:${stamp}`);
+    lines.push(`DTSTART:${dtStart}`);
+    lines.push(`DTEND:${dtEnd}`);
+    lines.push(`SUMMARY:${title.replace(/[\r\n,;]/g, ' ')}`);
+    if (descParts.length > 0) {
+      lines.push(`DESCRIPTION:${descParts.join(' | ').replace(/[\r\n]/g, ' ')}`);
+    }
+
+    if (s.alarmMinuteOfDay != null) {
+      const lead = (((s.startMinuteOfDay - s.alarmMinuteOfDay) % 1440) + 1440) % 1440;
+      lines.push('BEGIN:VALARM');
+      lines.push(`TRIGGER:-PT${lead}M`);
+      lines.push('ACTION:DISPLAY');
+      lines.push(`DESCRIPTION:Nhắc lịch ${title}`);
+      lines.push('END:VALARM');
+    }
+
+    lines.push('END:VEVENT');
+  }
+
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
 export function serializeBackup(payload) {
   return JSON.stringify(
     {
@@ -250,7 +537,7 @@ export function deserializeBackup(jsonString) {
   let root;
   try {
     root = JSON.parse(jsonString);
-  } catch (e) {
+  } catch {
     throw new Error('File JSON không hợp lệ.');
   }
 
@@ -276,8 +563,13 @@ export function deserializeBackup(jsonString) {
       isPaid,
       isActive: j.isActive !== false,
       allowanceAmount: isPaid ? Math.max(0, Number(j.allowanceAmount) || 0) : 0,
-      allowanceStartMinute: Math.max(0, Math.min(1439, Number(j.allowanceStartMinute ?? 300))),
-      allowanceEndMinute: Math.max(0, Math.min(1440, Number(j.allowanceEndMinute ?? 720)))
+      allowanceStartMinute: j.allowanceStartMinute != null
+        ? Math.max(0, Math.min(1439, Number(j.allowanceStartMinute)))
+        : null,
+      allowanceEndMinute: j.allowanceEndMinute != null
+        ? Math.max(0, Math.min(1440, Number(j.allowanceEndMinute)))
+        : null,
+      defaultAlarmLeadMinutes: sanitizeAlarmLeadMinutes(j.defaultAlarmLeadMinutes)
     };
   });
 
@@ -289,6 +581,9 @@ export function deserializeBackup(jsonString) {
     if (!(startMin >= 0 && startMin <= 1439 && endMin > startMin && endMin <= 2879)) {
       throw new Error('Khung giờ ca làm không hợp lệ.');
     }
+    const alarmMin = s.alarmMinuteOfDay != null && Number.isFinite(Number(s.alarmMinuteOfDay))
+      ? Math.max(0, Math.min(1439, Number(s.alarmMinuteOfDay)))
+      : null;
     return {
       id: Number(s.id),
       jobId,
@@ -299,7 +594,8 @@ export function deserializeBackup(jsonString) {
       multiplier: Math.max(0.1, Number(s.multiplier) || 1.0),
       bonusAmount: Math.max(0, Number(s.bonusAmount) || 0),
       status: s.status === 'COMPLETED' ? 'COMPLETED' : 'PLANNED',
-      note: String(s.note || '')
+      note: String(s.note || ''),
+      alarmMinuteOfDay: alarmMin
     };
   });
 
@@ -324,7 +620,9 @@ export function deserializeBackup(jsonString) {
       name: String(t.name || '').trim(),
       startMinuteOfDay: Number(t.startMinuteOfDay),
       endMinuteOfDay: Number(t.endMinuteOfDay),
-      defaultAllowance: Math.max(0, Number(t.defaultAllowance) || 0)
+      defaultAllowance: Math.max(0, Number(t.defaultAllowance) || 0),
+      alarmLeadMinutes: sanitizeAlarmLeadMinutes(t.alarmLeadMinutes),
+      disableAlarm: Boolean(t.disableAlarm)
     };
   });
 

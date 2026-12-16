@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" data-theme="light" data-accent="emerald">
+<html lang="vi" data-theme="system" data-resolved-theme="light" data-accent="emerald">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -14,16 +14,23 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="app-shell" class="app-shell">
     <header class="top-bar">
-      <h1 class="top-bar-title">
-        <span>WorkPay Offline</span>
-        <span class="offline-badge">100% Offline</span>
-      </h1>
-      <button id="btn-quick-add" class="btn btn-primary btn-sm" type="button">+ Thêm ca</button>
+      <div class="brand-wrap">
+        <div class="brand-mark" aria-hidden="true">WP</div>
+        <div>
+          <h1 class="top-bar-title">
+            <span>WorkPay Offline</span>
+            <span class="offline-badge">100% Offline</span>
+          </h1>
+        </div>
+      </div>
+      <button id="btn-quick-add" class="btn btn-soft btn-sm" type="button">+ Thêm nhanh</button>
     </header>
 
     <main id="main-content" class="main-content"></main>
+
+    <div id="thumb-slot"></div>
 
     <nav class="bottom-nav" aria-label="Điều hướng chính">
       <button class="nav-item active" data-tab="today" type="button">
